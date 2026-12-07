@@ -6,6 +6,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { SignalChart } from '../components/SignalChart';
+import { useBackInterceptor } from '../navigation/useBackInterceptor';
 
 const DISCLAIMER = 'Educational/technical signals only. Not investment advice. Do your own research.';
 const inr = (n?: number | null) => (n == null ? '–' : `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
@@ -235,6 +236,9 @@ export const SignalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     finally { setLoading(false); setRefreshing(false); }
   }, []);
   useEffect(() => { load(); return () => clearInterval(timer.current); }, [load]);
+
+  // Android back closes the symbol page before leaving the screen.
+  useBackInterceptor(!!detail, () => setDetail(null));
 
   const open = async (symbol: string) => {
     try { const r = await apiClient.get(`/api/signals/${encodeURIComponent(symbol)}`); setDetail(r.data); }

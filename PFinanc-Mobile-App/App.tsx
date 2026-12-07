@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { View, StyleSheet, Text, ActivityIndicator, Alert } from 'react-native';
+import { View, StyleSheet, Text, ActivityIndicator, Alert, BackHandler, Platform, ToastAndroid } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as NativeSplash from 'expo-splash-screen';
 import { 
   useFonts,
   Inter_400Regular,
@@ -42,6 +43,10 @@ import { QuickAddModal } from './src/components/QuickAddModal';
 import { QuickActionMenu, QuickActionType } from './src/components/QuickActionMenu';
 import { VoiceAIModal } from './src/components/VoiceAIModal';
 import { SplashScreen } from './src/screens/SplashScreen';
+import { Tab, NavState, initialNav, isTab, openScreen, linkToTab, selectTab, goBack as navBack, dropFlow } from './src/navigation/navHistory';
+
+// Hold the native splash until the animated one has drawn its first frame (it hides the native one itself).
+NativeSplash.preventAutoHideAsync().catch(() => undefined);
 import { VaultIntroductionScreen } from './src/screens/VaultIntroductionScreen';
 import { VaultSecuritySetupScreen } from './src/screens/VaultSecuritySetupScreen';
 import { VaultReadyScreen } from './src/screens/VaultReadyScreen';
@@ -50,7 +55,6 @@ import { AddPasswordScreen } from './src/screens/AddPasswordScreen';
 import { PasswordDetailsScreen } from './src/screens/PasswordDetailsScreen';
 import { colors } from './src/theme/colors';
 
-type Tab = 'home' | 'history' | 'portfolio' | 'more';
 
 const MainNavigator = () => {
   const { user, isLoading } = useAuth();
@@ -60,12 +64,15 @@ const MainNavigator = () => {
   const [voiceAIVisible, setVoiceAIVisible] = useState(false);
   const [quickAddInitialTab, setQuickAddInitialTab] = useState<string>('Expense');
   
-  const [activeTab, setActiveTab] = useState<Tab>('home');
-  const [activeScreen, setActiveScreen] = useState('none');
+  // Where we are, and where "back" returns to (see src/navigation/navHistory.ts)
+  const [nav, setNav] = useState<NavState>(initialNav);
+  const navRef = useRef<NavState>(initialNav);
+  const update = (next: NavState) => { navRef.current = next; setNav(next); };
+  const activeTab: Tab = nav.current.tab;
+  const activeScreen = nav.current.screen;
   const [isUnlocked, setIsUnlocked] = useState(false);
 
   const [refreshKey, setRefreshKey] = useState(0);
-  const [mcpReturnTo, setMcpReturnTo] = useState('none'); // where "back" goes from the MCP screen
 
   const openAdd = (type: 'expense' | 'income' | 'transfer') => {
     setQuickAddInitialTab(type === 'income' ? 'Income' : type === 'transfer' ? 'Transfer' : 'Expense');
@@ -74,24 +81,60 @@ const MainNavigator = () => {
 
   const [txnFilter, setTxnFilter] = useState<{ value: string; nonce: number }>({ value: 'All', nonce: 0 });
 
+  // Bottom-nav tap: a fresh start on that tab.
   const handleTabChange = (tab: Tab) => {
-    setActiveTab(tab);
-    setActiveScreen('none');
+    update(selectTab(navRef.current, tab));
     if (tab === 'history') setTxnFilter({ value: 'All', nonce: Date.now() });
   };
 
   // Central navigation: tab names switch tabs (optionally with a Transactions filter),
-  // anything else opens a full-screen page.
+  // anything else opens a full-screen page. Both remember where we came from so Back can return there.
   const navigate = (target: string, params?: { filter?: string }) => {
-    if (target === 'home' || target === 'history' || target === 'portfolio' || target === 'more') {
-      setActiveTab(target);
-      setActiveScreen('none');
+    if (isTab(target)) {
+      update(linkToTab(navRef.current, target));
       if (target === 'history') setTxnFilter({ value: params?.filter ?? 'All', nonce: Date.now() });
       return;
     }
-    if (target === 'mcp') setMcpReturnTo(activeScreen);
-    setActiveScreen(target);
+    const cur = navRef.current.current.screen;
+    // Steps of the vault set-up flow replace each other, and finishing it forgets the steps so Back leaves the flow.
+    const replace = (cur === 'vaultSecuritySetup' && target === 'vaultReady') || (cur === 'vaultReady' && target === 'vaultOverview');
+    let next = openScreen(navRef.current, target, { replace });
+    if (target === 'vaultOverview') next = dropFlow(next, 'vault');
+    update(next);
   };
+
+  // Back: return to the previous screen. At the very top (Home) a second press within 2 seconds leaves the app.
+  const goBack = () => {
+    const r = navBack(navRef.current);
+    if (!r.atRoot) update(r.state);
+    return r.atRoot;
+  };
+  const lastBackAt = useRef(0);
+  const closeOverlays = useRef<() => boolean>(() => false);
+  closeOverlays.current = () => {
+    if (quickActionVisible) { setQuickActionVisible(false); return true; }
+    if (modalVisible) { setModalVisible(false); return true; }
+    if (voiceAIVisible) { setVoiceAIVisible(false); return true; }
+    return false;
+  };
+  const goBackRef = useRef(goBack);
+  goBackRef.current = goBack;
+  const signedIn = !!user && isUnlocked;
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !signedIn) return; // the sign-in and lock screens keep the system default
+    // Registered once, so screens that register their own handler later (detail pages, forms) are asked first.
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (closeOverlays.current()) return true;
+      const atRoot = goBackRef.current();
+      if (!atRoot) return true;
+      const now = Date.now();
+      if (now - lastBackAt.current < 2000) return false; // second press: let the system close the app
+      lastBackAt.current = now;
+      ToastAndroid.show('Press back again to exit', ToastAndroid.SHORT);
+      return true;
+    });
+    return () => sub.remove();
+  }, [signedIn]);
 
   if (isLoading) {
     return (
@@ -116,26 +159,26 @@ const MainNavigator = () => {
       {activeScreen === 'none' && activeTab === 'portfolio' && <PortfolioScreen onNavigate={navigate} />}
       {activeScreen === 'none' && activeTab === 'more' && <MoreScreen onNavigate={navigate} />}
 
-      {activeScreen === 'insights' && <InsightsScreen onBack={() => setActiveScreen('none')} />}
-      {activeScreen === 'budgets' && <BudgetsScreen onBack={() => setActiveScreen('none')} />}
-      {activeScreen === 'advisor' && <AIAdvisorScreen onBack={() => setActiveScreen('none')} onNavigate={navigate} />}
-      {activeScreen === 'metals' && <MetalsScreen onBack={() => setActiveScreen('none')} />}
-      {activeScreen === 'signals' && <SignalsScreen onBack={() => setActiveScreen('none')} />}
-      {activeScreen === 'angelone' && <AngelOneScreen onBack={() => setActiveScreen('none')} />}
-      {activeScreen === 'mcp' && <McpSetupScreen onBack={() => setActiveScreen(mcpReturnTo)} />}
-      {activeScreen === 'imports' && <StatementImportScreen onBack={() => setActiveScreen('none')} onNavigate={navigate} />}
-      {activeScreen === 'security' && <SecurityScreen onBack={() => setActiveScreen('none')} />}
-      {activeScreen === 'familyMember' && <FamilyMemberScreen onBack={() => setActiveScreen('none')} onNavigate={navigate} />}
-      {activeScreen === 'audit' && <AuditLogScreen onBack={() => setActiveScreen('none')} onNavigate={navigate} />}
-      {activeScreen === 'notifications' && <NotificationsScreen onBack={() => setActiveScreen('none')} onNavigate={navigate} />}
-      {activeScreen === 'smsReview' && <SMSReviewScreen onBack={() => setActiveScreen('none')} />}
-      {activeScreen === 'accounts' && <AccountsScreen onBack={() => setActiveScreen('none')} />}
-      {activeScreen === 'vaultIntro' && <VaultIntroductionScreen onBack={() => setActiveScreen('none')} onNavigate={navigate} />}
-      {activeScreen === 'vaultSecuritySetup' && <VaultSecuritySetupScreen onBack={() => setActiveScreen('vaultIntro')} onNavigate={navigate} />}
-      {activeScreen === 'vaultReady' && <VaultReadyScreen onBack={() => setActiveScreen('none')} onNavigate={navigate} />}
-      {activeScreen === 'vaultOverview' && <VaultOverviewScreen onBack={() => setActiveScreen('none')} onNavigate={navigate} />}
-      {activeScreen === 'addPassword' && <AddPasswordScreen onBack={() => setActiveScreen('vaultOverview')} onNavigate={navigate} />}
-      {activeScreen === 'passwordDetails' && <PasswordDetailsScreen onBack={() => setActiveScreen('vaultOverview')} onNavigate={navigate} />}
+      {activeScreen === 'insights' && <InsightsScreen onBack={goBack} />}
+      {activeScreen === 'budgets' && <BudgetsScreen onBack={goBack} />}
+      {activeScreen === 'advisor' && <AIAdvisorScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'metals' && <MetalsScreen onBack={goBack} />}
+      {activeScreen === 'signals' && <SignalsScreen onBack={goBack} />}
+      {activeScreen === 'angelone' && <AngelOneScreen onBack={goBack} />}
+      {activeScreen === 'mcp' && <McpSetupScreen onBack={goBack} />}
+      {activeScreen === 'imports' && <StatementImportScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'security' && <SecurityScreen onBack={goBack} />}
+      {activeScreen === 'familyMember' && <FamilyMemberScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'audit' && <AuditLogScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'notifications' && <NotificationsScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'smsReview' && <SMSReviewScreen onBack={goBack} />}
+      {activeScreen === 'accounts' && <AccountsScreen onBack={goBack} />}
+      {activeScreen === 'vaultIntro' && <VaultIntroductionScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'vaultSecuritySetup' && <VaultSecuritySetupScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'vaultReady' && <VaultReadyScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'vaultOverview' && <VaultOverviewScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'addPassword' && <AddPasswordScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'passwordDetails' && <PasswordDetailsScreen onBack={goBack} onNavigate={navigate} />}
 
       <BottomNav 
         activeTab={activeTab}
@@ -194,7 +237,7 @@ export default function App() {
 
   if (!fontsLoaded) {
     return (
-      <View style={{ flex: 1, backgroundColor: colors.primary, justifyContent: 'center', alignItems: 'center' }} />
+      <View style={{ flex: 1, backgroundColor: colors.primaryContainer }} />
     );
   }
 

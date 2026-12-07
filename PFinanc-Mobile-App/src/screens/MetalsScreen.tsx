@@ -5,6 +5,7 @@ import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { MetalFormScreen } from './metals/MetalFormScreen';
+import { useBackInterceptor } from '../navigation/useBackInterceptor';
 import {
   MetalItem, Summary, Metal, METALS, METAL_STYLE, RATE_UNIT, STORAGE, ACQUIRED, inr, signedInr, grams, dateText, titleCase, todayYmd,
 } from './metals/metalsShared';
@@ -43,6 +44,9 @@ export const MetalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     finally { setLoading(false); setRefreshing(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  // Android back steps out of the form or the item page before leaving the screen.
+  useBackInterceptor(view === 'form' || !!selected, () => { if (view === 'form') setView('list'); else setSelected(null); });
 
   const visible = items.filter((i) => {
     if (filter === 'SOLD') return i.status === 'SOLD';

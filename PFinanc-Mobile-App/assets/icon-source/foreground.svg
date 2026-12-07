@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="barA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a5e3c5"/><stop offset="1" stop-color="#5dbd90"/></linearGradient>
+    <linearGradient id="barB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d3f3e3"/><stop offset="1" stop-color="#86d3ae"/></linearGradient>
+    <linearGradient id="barC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c0ecd6"/></linearGradient>
+    <linearGradient id="coin" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#fff2c9"/><stop offset="0.45" stop-color="#f1d082"/><stop offset="1" stop-color="#c8942c"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#00110b" flood-opacity="0.5"/></filter>
+    <style>@font-face{font-family:PJS;src:url("../../node_modules/@expo-google-fonts/plus-jakarta-sans/800ExtraBold/PlusJakartaSans_800ExtraBold.ttf")}</style>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="347" y="600" width="90" height="160" rx="30" fill="url(#barA)"/>
+    <rect x="467" y="510" width="90" height="250" rx="30" fill="url(#barB)"/>
+    <rect x="587" y="420" width="90" height="340" rx="30" fill="url(#barC)"/>
+  </g>
+  <g filter="url(#shadow)">
+    <circle cx="632" cy="338" r="74" fill="url(#coin)"/>
+    <circle cx="632" cy="338" r="58" fill="none" stroke="#9a6d12" stroke-opacity="0.45" stroke-width="5"/>
+    <text x="632" y="367" text-anchor="middle" font-family="PJS, sans-serif" font-weight="800" font-size="86" fill="#5b430e">₹</text>
+  </g>
+</svg>

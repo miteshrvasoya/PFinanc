@@ -8,6 +8,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { AIChatPanel } from '../components/AIChatPanel';
+import { useBackInterceptor } from '../navigation/useBackInterceptor';
 
 type Provider = 'OPENROUTER' | 'OPENAI' | 'GEMINI' | 'ANTHROPIC';
 
@@ -57,6 +58,8 @@ const scoreColor = (s: number) => (s >= 75 ? colors.primaryContainer : s >= 50 ?
 export const AIAdvisorScreen: React.FC<Props> = ({ onBack, onNavigate }) => {
   const insets = useSafeAreaInsets();
   const [view, setView] = useState<'report' | 'settings'>('report');
+  // Android back leaves the settings pane for the report before leaving the screen.
+  useBackInterceptor(view === 'settings', () => setView('report'));
   const [tab, setTab] = useState<'checkup' | 'chat'>('checkup');
   const [config, setConfig] = useState<Config | null>(null);
   const [models, setModels] = useState<Record<string, { id: string; name: string }[]>>({});

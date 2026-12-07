@@ -15,6 +15,7 @@
     "expo-clipboard": "~57.0.2",
     "expo-linear-gradient": "~57.0.2",
     "expo-local-authentication": "~57.0.3",
+    "expo-splash-screen": "~57.0.9",
     "expo-status-bar": "~57.0.1",
     "react": "19.2.3",
     "react-native": "0.86.3",
@@ -34,7 +35,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "postinstall": "patch-package",
-    "set-ip": "node scripts/set-api-url.js"
+    "set-ip": "node scripts/set-api-url.js",
+    "test:nav": "npx tsx scripts/test-navigation.ts"
   },
   "private": true
 }
