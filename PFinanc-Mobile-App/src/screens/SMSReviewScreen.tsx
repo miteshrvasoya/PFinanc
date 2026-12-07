@@ -9,7 +9,7 @@ import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import {
   requestSmsPermission, checkSmsPermission,
-  readBankSMS, buildCandidatesPayload, syncSmsCandidates, SyncSummary
+  scanInbox, buildCandidatesPayload, syncSmsCandidates, SyncSummary
 } from '../api/smsService';
 
 interface SMSReviewScreenProps {
@@ -29,6 +29,7 @@ interface TransactionCandidate {
   transaction_date?: string | null;
   reference_number?: string | null;
   confidence?: number | string | null;
+  description?: string | null;
   created_at: string;
 }
 
@@ -43,6 +44,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [smsCount, setSmsCount] = useState(0);
+  const [scanInfo, setScanInfo] = useState<{ scanned: number; days: number; truncated: boolean; full: boolean } | null>(null);
   const [summary, setSummary] = useState<SyncSummary | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<AccountLite[]>([]);
@@ -61,7 +63,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
 
     const hasPermission = await checkSmsPermission();
     if (hasPermission) {
-      scanAndSync();
+      scanAndSync(false);
     } else {
       setState('permission');
     }
@@ -70,7 +72,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
   const handleGrantPermission = async () => {
     const granted = await requestSmsPermission();
     if (granted) {
-      scanAndSync();
+      scanAndSync(false);
     } else {
       Alert.alert(
         'Permission Denied',
@@ -80,20 +82,27 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
     }
   };
 
-  const scanAndSync = async () => {
+  const scanAndSync = async (full = false) => {
     setState('scanning');
     setSyncError(null);
     try {
-      const smsList = await readBankSMS(300, 90);
-      setSmsCount(smsList.length);
+      // First scan reads 90 days; later scans only what is new. "Scan older messages" reads six months.
+      const days = full ? 180 : 90;
+      const scan = await scanInbox({ daysBack: days, full });
+      setSmsCount(scan.messages.length);
+      setScanInfo({ scanned: scan.scanned, days: Math.round((scan.scanStartedAt - scan.windowStart) / 86_400_000), truncated: scan.truncated, full });
 
-      if (smsList.length > 0) {
+      if (scan.messages.length > 0) {
         setState('syncing');
-        const result = await syncSmsCandidates(buildCandidatesPayload(smsList));
+        const result = await syncSmsCandidates(buildCandidatesPayload(scan.messages), scan.scanStartedAt);
         setSummary(result);
-        if (result.errors > 0 && result.created === 0) {
-          setSyncError(result.firstError || 'The server could not read your messages.');
+        if (result.errors > 0) {
+          setSyncError(result.created === 0
+            ? (result.firstError || 'The server could not read your messages.')
+            : `${result.errors} message${result.errors === 1 ? '' : 's'} could not be sent (${result.firstError || 'server error'}). The rest were processed.`);
         }
+      } else {
+        setSummary(null);
       }
     } catch (err: any) {
       console.error('SMS scan error:', err);
@@ -125,7 +134,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
 
   const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
-    await scanAndSync();
+    await scanAndSync(false);
     setIsRefreshing(false);
   }, []);
 
@@ -159,11 +168,14 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
     }
   };
 
-  const formatAmount = (amount?: number | string | null) => {
+  const formatAmount = (amount?: number | string | null, currency?: string) => {
     const n = Number(amount);
     if (!n) return '—';
-    return `₹${n.toLocaleString('en-IN')}`;
+    const text = n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    return !currency || currency === 'INR' ? `₹${text}` : `${currency} ${text}`;
   };
+  // Money in (credit, income, refund) is green; use the SMS direction so a credited transfer is not shown as spending.
+  const isMoneyIn = (c: TransactionCandidate) => (c.direction ? c.direction === 'CREDIT' : c.transaction_type === 'INCOME' || c.transaction_type === 'REFUND');
 
   const getTypeColor = (type?: string) => {
     switch (type) {
@@ -240,7 +252,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
           </Text>
           <Text style={styles.loadingDesc}>
             {state === 'scanning'
-              ? `Looking through bank messages (last 90 days)`
+              ? 'Looking through your messages for bank, card and UPI alerts'
               : `Found ${smsCount} financial messages — preparing drafts`}
           </Text>
         </View>
@@ -272,7 +284,11 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
         <View style={styles.infoBanner}>
           <MaterialIcons name="sms" size={16} color={colors.primaryContainer} />
           <Text style={styles.infoBannerText}>
-            Found {smsCount} bank messages{summary ? ` · ${summary.created} new draft${summary.created === 1 ? '' : 's'}` : ''}
+            {scanInfo ? `Checked ${scanInfo.scanned} messages from the last ${scanInfo.days} days · ` : ''}{smsCount} looked like transactions
+            {summary ? ` · ${summary.created} new draft${summary.created === 1 ? '' : 's'}` : ''}
+            {summary && summary.duplicates > 0 ? ` · ${summary.duplicates} already recorded` : ''}
+            {summary && summary.ignored > 0 ? ` · ${summary.ignored} skipped (offers, balances, failed payments)` : ''}
+            {scanInfo?.truncated ? ' · Very large inbox: scan stopped early, tap Scan older to continue.' : ''}
           </Text>
         </View>
       )}
@@ -298,11 +314,16 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
           <Text style={styles.emptyDesc}>
             {state === 'error'
               ? 'Check your connection and try again.'
-              : smsCount === 0 && Platform.OS === 'android' ? 'No bank messages found in the last 90 days.' : 'Everything has been reviewed. Tap Scan Again to look for new messages.'}
+              : smsCount === 0 && Platform.OS === 'android' ? `No bank messages found in the last ${scanInfo?.days ?? 90} days.` : 'Everything has been reviewed. Tap Scan Again to look for new messages.'}
           </Text>
           <Pressable style={styles.primaryBtn} onPress={onRefresh}>
             <Text style={styles.primaryBtnText}>Scan Again</Text>
           </Pressable>
+          {Platform.OS === 'android' && !scanInfo?.full && (
+            <Pressable onPress={() => scanAndSync(true)} style={{ marginTop: 14 }}>
+              <Text style={[styles.metaText, { color: colors.primary, fontFamily: 'Inter_700Bold' }]}>Scan older messages (6 months)</Text>
+            </Pressable>
+          )}
         </View>
       )}
 
@@ -320,6 +341,8 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
             const typeStyle = getTypeColor(ttype);
             const conf = c.confidence != null ? Number(c.confidence) : undefined;
             const needsAccount = !c.account_id;
+            // Transfers and foreign-currency amounts cannot be added as ordinary entries from here.
+            const noApprove = ttype === 'TRANSFER' || (!!c.currency && c.currency !== 'INR');
             const isApproving = actionLoading === c.id + '-approve';
             const isRejecting = actionLoading === c.id + '-reject';
 
@@ -352,10 +375,10 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
                 <View style={styles.amountRow}>
                   <Text style={[
                     styles.amountText,
-                    { color: ttype === 'INCOME' || ttype === 'REFUND' ? colors.primary : '#BA1A1A' }
+                    { color: isMoneyIn(c) ? colors.primary : '#BA1A1A' }
                   ]}>
-                    {ttype === 'INCOME' || ttype === 'REFUND' ? '+' : '-'}
-                    {formatAmount(c.amount)}
+                    {isMoneyIn(c) ? '+' : '-'}
+                    {formatAmount(c.amount, c.currency)}
                   </Text>
                 </View>
 
@@ -377,8 +400,15 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
                   </View>
                 </View>
 
+                {!!c.description && (
+                  <View style={{ flexDirection: 'row', gap: 8, backgroundColor: 'rgba(255, 222, 164, 0.35)', padding: 10, borderRadius: 12, marginBottom: 12, alignItems: 'flex-start' }}>
+                    <MaterialIcons name="info-outline" size={16} color="#7A5700" />
+                    <Text style={[styles.metaText, { flex: 1, color: '#5b430e' }]}>{c.description}</Text>
+                  </View>
+                )}
+
                 {/* Which account? Only asked when we could not match one from the SMS */}
-                {needsAccount && (
+                {needsAccount && !noApprove && (
                   <View style={{ marginBottom: 12 }}>
                     <Text style={styles.metaText}>Which account is this from?</Text>
                     {accounts.length === 0 ? (
@@ -404,6 +434,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
 
                 {/* Action Buttons */}
                 <View style={styles.cardActions}>
+                  {!noApprove && (
                   <Pressable
                     style={[styles.approveBtn, isApproving && { opacity: 0.6 }]}
                     onPress={() => handleApprove(c.id)}
@@ -418,6 +449,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
                       </>
                     )}
                   </Pressable>
+                  )}
                   <Pressable
                     style={[styles.rejectBtn, isRejecting && { opacity: 0.6 }]}
                     onPress={() => handleReject(c.id)}
@@ -428,7 +460,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
                     ) : (
                       <>
                         <MaterialIcons name="close" size={16} color="#BA1A1A" />
-                        <Text style={styles.rejectBtnText}>Not Mine</Text>
+                        <Text style={styles.rejectBtnText}>{noApprove ? 'Dismiss' : 'Not Mine'}</Text>
                       </>
                     )}
                   </Pressable>
