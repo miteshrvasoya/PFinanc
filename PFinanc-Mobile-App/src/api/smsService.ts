@@ -1,6 +1,9 @@
 import { Platform, PermissionsAndroid } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiClient } from './client';
+import { RawSMS, looksLikeTransaction, scanStart, toTimestamp } from './smsFilter';
+
+export type { RawSMS } from './smsFilter';
 
 // react-native-get-sms-android is Android-only
 let SmsAndroid: any = null;
@@ -13,29 +16,9 @@ if (Platform.OS === 'android') {
   }
 }
 
-// Known Indian bank SMS sender IDs (expand as needed)
-const BANK_SENDERS = [
-  'HDFCBK', 'ICICIB', 'SBIINB', 'AXISBK', 'KOTAKB',
-  'YESBNK', 'INDUSB', 'PNBSMS', 'BOIIND', 'CANBNK',
-  'SCBANK', 'CITIBK', 'HSBCIN', 'RBLBNK', 'IDBIBK',
-  'PAYTMB', 'UCOBNK', 'BRKBNK', 'IOBSMS', 'UNIONB',
-  'BW-HDFCBK', 'VM-ICICIB', 'AX-AXISBK', 'BW-SBIINB',
-];
-
-// Basic filter: message must mention money/debit/credit
-const FINANCIAL_KEYWORDS = [
-  'debited', 'credited', 'spent', 'withdrawn', 'transferred',
-  'payment', 'rs.', 'rs ', 'inr', '₹', 'amount', 'bal',
-  'transaction', 'purchase', 'upi', 'neft', 'imps', 'rtgs'
-];
-
-export interface RawSMS {
-  _id: string;
-  address: string; // sender
-  body: string;
-  date: number;   // epoch ms
-  date_sent: number;
-}
+const LAST_SCAN_KEY = 'sms_last_scan_at';
+const PAGE_SIZE = 500;
+const MAX_SCANNED = 10_000;   // safety stop for very large inboxes
 
 /** Shape the backend's POST /api/automation/candidates/sync expects. */
 export interface SMSCandidate {
@@ -46,11 +29,20 @@ export interface SMSCandidate {
 }
 
 export interface SyncSummary {
-  created: number;
-  duplicates: number;
-  ignored: number;
+  created: number;        // new drafts to review
+  duplicates: number;     // the same payment already recorded or already shown (e.g. bank + app alerts)
+  alreadySeen: number;    // messages sent on an earlier scan
+  ignored: number;        // OTPs, offers, balance alerts, failed payments...
   errors: number;
   firstError?: string;
+}
+
+export interface InboxScan {
+  messages: RawSMS[];
+  scanned: number;        // inbox messages looked at
+  windowStart: number;    // epoch ms the scan started from
+  scanStartedAt: number;
+  truncated: boolean;     // stopped at the safety limit
 }
 
 /** Stable per-install id; the backend requires it in the x-device-id header. */
@@ -73,8 +65,8 @@ export async function requestSmsPermission(): Promise<boolean> {
       {
         title: 'PFinanc needs SMS access',
         message:
-          'PFinanc reads your bank SMS messages to automatically detect transactions. ' +
-          'All parsing happens on your device — no raw SMS text is ever uploaded.',
+          'PFinanc looks through your messages for bank, card and UPI alerts. OTPs and personal chats stay on your phone. ' +
+          'Messages that look like transactions are sent to your PFinanc server so it can read the amount, date and merchant.',
         buttonNeutral: 'Ask Me Later',
         buttonNegative: 'Deny',
         buttonPositive: 'Allow',
@@ -96,74 +88,96 @@ export async function checkSmsPermission(): Promise<boolean> {
   }
 }
 
-/** Read inbox SMS, filtered to bank senders */
-export async function readBankSMS(maxCount = 200, daysBack = 90): Promise<RawSMS[]> {
-  if (!SmsAndroid) return [];
-
-  const minDate = Date.now() - daysBack * 24 * 60 * 60 * 1000;
-
+function listPage(filter: Record<string, unknown>): Promise<RawSMS[]> {
   return new Promise((resolve, reject) => {
     SmsAndroid.list(
-      JSON.stringify({
-        box: 'inbox',
-        maxCount,
-        minDate,
-      }),
-      (fail: string) => reject(new Error(fail)),
+      JSON.stringify(filter),
+      (fail: string) => reject(new Error(typeof fail === 'string' ? fail : 'Could not read messages')),
       (_count: number, smsList: string) => {
-        try {
-          const all: RawSMS[] = JSON.parse(smsList);
-          const filtered = all.filter((sms) => isFinancialSMS(sms));
-          resolve(filtered);
-        } catch (e) {
-          resolve([]);
-        }
+        try { const parsed = JSON.parse(smsList); resolve(Array.isArray(parsed) ? parsed : []); }
+        catch { resolve([]); }
       }
     );
   });
 }
 
-function isFinancialSMS(sms: RawSMS): boolean {
-  const sender = (sms.address || '').toUpperCase();
-  const body = (sms.body || '').toLowerCase();
+export async function getLastScanAt(): Promise<number | null> {
+  try { const v = await AsyncStorage.getItem(LAST_SCAN_KEY); return v ? toTimestamp(Number(v)) : null; } catch { return null; }
+}
+async function setLastScanAt(ts: number) { try { await AsyncStorage.setItem(LAST_SCAN_KEY, String(ts)); } catch {} }
 
-  const fromBank = BANK_SENDERS.some((s) => sender.includes(s));
-  const hasFinancialWord = FINANCIAL_KEYWORDS.some((kw) => body.includes(kw));
+/**
+ * Read the inbox page by page and keep messages that could be transactions. Paging matters: the old code took the
+ * newest 300 messages and only then filtered, so a busy inbox of OTPs and offers hid weeks of real transactions.
+ * After the first scan only messages since the previous successful scan (with a small overlap) are read.
+ */
+export async function scanInbox(opts: { daysBack?: number; full?: boolean } = {}): Promise<InboxScan> {
+  const now = Date.now();
+  const windowStart = scanStart(now, opts.daysBack ?? 90, await getLastScanAt(), !!opts.full);
+  const result: InboxScan = { messages: [], scanned: 0, windowStart, scanStartedAt: now, truncated: false };
+  if (!SmsAndroid) return result;
 
-  return fromBank || hasFinancialWord;
+  for (let from = 0; from < MAX_SCANNED; from += PAGE_SIZE) {
+    const page = await listPage({ box: 'inbox', minDate: windowStart, indexFrom: from, maxCount: PAGE_SIZE });
+    result.scanned += page.length;
+    for (const sms of page) {
+      if (toTimestamp(sms?.date) !== null && looksLikeTransaction(sms)) result.messages.push(sms);
+    }
+    if (page.length < PAGE_SIZE) return result;
+  }
+  result.truncated = true;
+  return result;
 }
 
 /** Convert raw SMS list into the backend-ready candidates payload */
 export function buildCandidatesPayload(smsList: RawSMS[]): SMSCandidate[] {
-  return smsList.map((sms) => ({
-    // Hash content (not the device-local _id) so the same message dedupes across reinstalls.
-    messageHash: hash53(`${sms.address}|${sms.date}|${sms.body}`),
-    sender: sms.address,
-    body: sms.body,
-    receivedAt: new Date(sms.date).toISOString(),
-  }));
+  const out: SMSCandidate[] = [];
+  for (const sms of smsList) {
+    const ts = toTimestamp(sms.date);
+    if (ts === null) continue;
+    out.push({
+      // Hash content (not the device-local _id) so the same message dedupes across reinstalls.
+      messageHash: hash53(`${sms.address}|${ts}|${sms.body}`),
+      sender: String(sms.address ?? ''),
+      body: String(sms.body ?? '').slice(0, 1900),
+      receivedAt: new Date(ts).toISOString(),
+    });
+  }
+  return out;
 }
 
-/** Send candidates to the backend in batches and summarise what happened. */
-export async function syncSmsCandidates(candidates: SMSCandidate[]): Promise<SyncSummary> {
-  const summary: SyncSummary = { created: 0, duplicates: 0, ignored: 0, errors: 0 };
+/**
+ * Send candidates to the backend in batches and summarise what happened. A failing batch is recorded and the
+ * rest still go. The "last scan" time is only moved forward when every batch got through, so a flaky connection
+ * never makes the next scan skip messages.
+ */
+export async function syncSmsCandidates(candidates: SMSCandidate[], scanStartedAt?: number): Promise<SyncSummary> {
+  const summary: SyncSummary = { created: 0, duplicates: 0, alreadySeen: 0, ignored: 0, errors: 0 };
   const deviceId = await getDeviceId();
   const BATCH = 40;
+  let consecutiveFailures = 0;
 
   for (let i = 0; i < candidates.length; i += BATCH) {
-    const res = await apiClient.post(
-      '/api/automation/candidates/sync',
-      { candidates: candidates.slice(i, i + BATCH) },
-      { 'x-device-id': deviceId }
-    );
-    const results: any[] = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
-    for (const r of results) {
-      if (r.status === 'CANDIDATE_CREATED') summary.created++;
-      else if (r.status === 'IGNORED') summary.ignored++;
-      else if (r.status === 'ERROR') { summary.errors++; summary.firstError ||= r.error; }
-      else summary.duplicates++;
+    const batch = candidates.slice(i, i + BATCH);
+    try {
+      const res = await apiClient.post('/api/automation/candidates/sync', { candidates: batch }, { 'x-device-id': deviceId });
+      consecutiveFailures = 0;
+      const results: any[] = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+      for (const r of results) {
+        if (r.status === 'CANDIDATE_CREATED') summary.created++;
+        else if (r.status === 'IGNORED') summary.ignored++;
+        else if (r.status === 'DUPLICATE_EVENT') summary.alreadySeen++;
+        else if (r.status === 'DUPLICATE_TRANSACTION') summary.duplicates++;
+        else if (r.status === 'ERROR') { summary.errors++; summary.firstError ||= r.error; }
+      }
+    } catch (e: any) {
+      summary.errors += batch.length;
+      summary.firstError ||= e?.message || 'Could not reach the server.';
+      // The server being unreachable will not fix itself on the next batch.
+      if (++consecutiveFailures >= 2) { summary.errors += candidates.length - (i + BATCH); break; }
     }
   }
+  if (summary.errors === 0 && scanStartedAt) await setLastScanAt(scanStartedAt);
   return summary;
 }
 
