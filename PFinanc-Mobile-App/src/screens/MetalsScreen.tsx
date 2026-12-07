@@ -6,6 +6,9 @@ import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { MetalFormScreen } from './metals/MetalFormScreen';
 import { useBackInterceptor } from '../navigation/useBackInterceptor';
+import { usePrivacy } from '../context/PrivacyContext';
+import { PrivacyEye } from '../components/PrivacyEye';
+import { MASKED_MONEY } from '../utils/money';
 import {
   MetalItem, Summary, Metal, METALS, METAL_STYLE, RATE_UNIT, STORAGE, ACQUIRED, inr, signedInr, grams, dateText, titleCase, todayYmd,
 } from './metals/metalsShared';
@@ -13,6 +16,11 @@ import {
 type Filter = 'ALL' | 'RAW' | 'JEWELLERY' | 'SOLD';
 const FILTERS: Array<[Filter, string]> = [['ALL', 'All'], ['RAW', 'Raw metal'], ['JEWELLERY', 'Jewellery'], ['SOLD', 'Sold']];
 const TYPE_ICON: Record<string, string> = { RING: 'ring', NECKLACE: 'necklace', CHAIN: 'link-variant', BANGLE: 'circle-outline', BRACELET: 'circle-double', EARRING: 'diamond-stone', PENDANT: 'rhombus-outline', ANKLET: 'circle-multiple-outline', SET: 'diamond-stone', UTENSIL: 'bowl-mix-outline', IDOL: 'human-handsup', BAR: 'gold', BISCUIT: 'gold', COIN: 'circle-multiple', WIRE: 'gesture', GRANULES: 'dots-hexagon', OTHER: 'diamond-outline' };
+/** Valuations and totals follow the privacy setting; the purchase and sale records (money that moved) do not. */
+const useMasked = () => {
+  const { hidden } = usePrivacy();
+  return { hidden, mv: (n: number | null | undefined, d = 0) => (hidden ? MASKED_MONEY : inr(n, d)), ms: (n: number | null | undefined) => (hidden ? MASKED_MONEY : signedInr(n)) };
+};
 const pnlColor = (n: number | null | undefined) => (n === null || n === undefined ? colors.onSurfaceVariant : n >= 0 ? '#0f7a4f' : '#b3261e');
 
 const MetalChip: React.FC<{ metal: Metal; small?: boolean }> = ({ metal, small }) => {
@@ -22,6 +30,7 @@ const MetalChip: React.FC<{ metal: Metal; small?: boolean }> = ({ metal, small }
 
 export const MetalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const insets = useSafeAreaInsets();
+  const { mv, ms } = useMasked();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [items, setItems] = useState<MetalItem[]>([]);
   const [filter, setFilter] = useState<Filter>('ALL');
@@ -80,7 +89,7 @@ export const MetalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const heldCount = t?.count ?? 0;
   return (
     <View style={s.screen}>
-      {header('Gold & Silver', onBack)}
+      {header('Gold & Silver', onBack, <PrivacyEye />)}
       <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}>
         {loading && <ActivityIndicator color={colors.primaryContainer} />}
         {!!error && <Text style={s.err}>{error}</Text>}
@@ -88,10 +97,10 @@ export const MetalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         {summary && (
           <View style={s.hero}>
             <Text style={s.heroLabel}>Total value of your precious metals</Text>
-            <Text style={s.heroValue}>{inr(t!.current_value + t!.unvalued_cost)}</Text>
+            <Text style={s.heroValue}>{mv(t!.current_value + t!.unvalued_cost)}</Text>
             <View style={s.heroRow}>
-              <View><Text style={s.heroSub}>Invested</Text><Text style={s.heroSubV}>{inr(t!.total_cost)}</Text></View>
-              <View><Text style={s.heroSub}>Gain / loss</Text><Text style={[s.heroSubV, { color: t!.unvalued_count ? '#ffffff' : t!.pnl >= 0 ? '#9be3bf' : '#ffb4ab' }]}>{t!.unvalued_count ? '–' : `${signedInr(t!.pnl)}${t!.pnl_pct !== null ? ` (${t!.pnl_pct}%)` : ''}`}</Text></View>
+              <View><Text style={s.heroSub}>Invested</Text><Text style={s.heroSubV}>{mv(t!.total_cost)}</Text></View>
+              <View><Text style={s.heroSub}>Gain / loss</Text><Text style={[s.heroSubV, { color: t!.unvalued_count ? '#ffffff' : t!.pnl >= 0 ? '#9be3bf' : '#ffb4ab' }]}>{t!.unvalued_count ? '–' : `${ms(t!.pnl)}${t!.pnl_pct !== null ? ` (${t!.pnl_pct}%)` : ''}`}</Text></View>
               <View><Text style={s.heroSub}>Items</Text><Text style={s.heroSubV}>{heldCount}</Text></View>
             </View>
             <Text style={s.heroNote}>Valued at melt value (metal only). Making charges and GST are not recovered when you sell.</Text>
@@ -128,9 +137,9 @@ export const MetalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 return (
                   <Pressable key={m} onPress={() => { setMetalFilter(metalFilter === m ? null : m); setFilter('ALL'); }} style={[s.metalCard, { borderColor: metalFilter === m ? st.ring : 'rgba(193,200,194,0.5)' }]}>
                     <View style={s.rowBetween}><MetalChip metal={m} /><Text style={s.muted}>{b.count} item{b.count > 1 ? 's' : ''}</Text></View>
-                    <Text style={s.metalValue}>{inr(b.current_value + b.unvalued_cost)}</Text>
+                    <Text style={s.metalValue}>{mv(b.current_value + b.unvalued_cost)}</Text>
                     <Text style={s.muted}>{grams(b.net_weight_g)} · pure {grams(b.pure_weight_g)}</Text>
-                    <Text style={[s.metalPnl, { color: b.unvalued_count ? colors.onSurfaceVariant : pnlColor(b.pnl) }]}>{b.unvalued_count ? 'Set a rate to value' : `${signedInr(b.pnl)} vs cost`}</Text>
+                    <Text style={[s.metalPnl, { color: b.unvalued_count ? colors.onSurfaceVariant : pnlColor(b.pnl) }]}>{b.unvalued_count ? 'Set a rate to value' : `${ms(b.pnl)} vs cost`}</Text>
                   </Pressable>
                 );
               })}
@@ -140,9 +149,9 @@ export const MetalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
         {summary && (summary.total.count > 0) && (
           <View style={s.statRow}>
-            <View style={s.stat}><MaterialCommunityIcons name="safe-square-outline" size={18} color={colors.primaryContainer} /><Text style={s.statV}>{inr(summary.total.current_value - summary.at_home_value)}</Text><Text style={s.statK}>outside home</Text></View>
-            <View style={s.stat}><MaterialCommunityIcons name="home-outline" size={18} color={colors.primaryContainer} /><Text style={s.statV}>{inr(summary.at_home_value)}</Text><Text style={s.statK}>kept at home</Text></View>
-            <View style={s.stat}><MaterialCommunityIcons name="shield-check-outline" size={18} color={colors.primaryContainer} /><Text style={s.statV}>{inr(summary.insured_value)}</Text><Text style={s.statK}>insured</Text></View>
+            <View style={s.stat}><MaterialCommunityIcons name="safe-square-outline" size={18} color={colors.primaryContainer} /><Text style={s.statV}>{mv(summary.total.current_value - summary.at_home_value)}</Text><Text style={s.statK}>outside home</Text></View>
+            <View style={s.stat}><MaterialCommunityIcons name="home-outline" size={18} color={colors.primaryContainer} /><Text style={s.statV}>{mv(summary.at_home_value)}</Text><Text style={s.statK}>kept at home</Text></View>
+            <View style={s.stat}><MaterialCommunityIcons name="shield-check-outline" size={18} color={colors.primaryContainer} /><Text style={s.statV}>{mv(summary.insured_value)}</Text><Text style={s.statK}>insured</Text></View>
           </View>
         )}
 
@@ -173,6 +182,7 @@ export const MetalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 };
 
 const ItemCard: React.FC<{ item: MetalItem; onPress: () => void }> = ({ item: i, onPress }) => {
+  const { mv, ms } = useMasked();
   const v = i.valuation; const st = METAL_STYLE[i.metal]; const sold = i.status === 'SOLD';
   return (
     <Pressable style={s.item} onPress={onPress}>
@@ -181,10 +191,10 @@ const ItemCard: React.FC<{ item: MetalItem; onPress: () => void }> = ({ item: i,
         <View style={s.rowBetween}><Text style={s.itemName} numberOfLines={1}>{i.name}</Text>{sold ? <Text style={s.soldTag}>SOLD</Text> : null}</View>
         <Text style={s.muted} numberOfLines={1}>{titleCase(i.form === 'RAW' ? 'Raw ' + i.item_type : i.item_type)} · {i.purity_label} · {grams(i.net_weight_g)}{i.pieces > 1 ? ` · ${i.pieces} pcs` : ''}</Text>
         <View style={s.rowBetween}>
-          <Text style={s.muted}>{sold ? `Sold ${dateText(i.sale_date)}` : `Cost ${inr(i.total_cost)}`}</Text>
+          <Text style={s.muted}>{sold ? `Sold ${dateText(i.sale_date)}` : `Cost ${mv(i.total_cost)}`}</Text>
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={s.itemValue}>{sold ? inr(i.sale_amount) : v.current_value === null ? 'Set rate' : inr(v.current_value)}</Text>
-            <Text style={{ fontSize: 11.5, fontFamily: 'Inter_700Bold', color: pnlColor(sold ? v.realized_pnl : v.unrealized_pnl) }}>{sold ? signedInr(v.realized_pnl) : v.unrealized_pnl === null ? '' : `${signedInr(v.unrealized_pnl)}${v.unrealized_pnl_pct !== null ? ` (${v.unrealized_pnl_pct}%)` : ''}`}</Text>
+            <Text style={s.itemValue}>{sold ? mv(i.sale_amount) : v.current_value === null ? 'Set rate' : mv(v.current_value)}</Text>
+            <Text style={{ fontSize: 11.5, fontFamily: 'Inter_700Bold', color: pnlColor(sold ? v.realized_pnl : v.unrealized_pnl) }}>{sold ? ms(v.realized_pnl) : v.unrealized_pnl === null ? '' : `${ms(v.unrealized_pnl)}${v.unrealized_pnl_pct !== null ? ` (${v.unrealized_pnl_pct}%)` : ''}`}</Text>
           </View>
         </View>
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
@@ -204,6 +214,7 @@ const Row: React.FC<{ k: string; v?: React.ReactNode; strong?: boolean; color?: 
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => <View style={s.card}><Text style={s.h2}>{title}</Text>{children}</View>;
 
 const Detail: React.FC<{ item: MetalItem; header: any; onBack: () => void; onEdit: () => void; onSell: () => void; onChanged: (gone?: boolean) => void; sellModal: React.ReactNode }> = ({ item: i, header, onBack, onEdit, onSell, onChanged, sellModal }) => {
+  const { mv, ms } = useMasked();
   const v = i.valuation; const st = METAL_STYLE[i.metal]; const sold = i.status === 'SOLD';
   const confirm = (title: string, msg: string, action: () => Promise<void>, destructive = false) =>
     Alert.alert(title, msg, [{ text: 'Cancel', style: 'cancel' }, { text: destructive ? 'Delete' : 'Confirm', style: destructive ? 'destructive' : 'default', onPress: () => action().catch((e: any) => Alert.alert('Failed', e?.message || 'Try again.')) }]);
@@ -215,9 +226,9 @@ const Detail: React.FC<{ item: MetalItem; header: any; onBack: () => void; onEdi
         <View style={[s.hero, { backgroundColor: '#14352a' }]}>
           <View style={s.rowBetween}><MetalChip metal={i.metal} /><Text style={s.heroSub}>{i.form === 'RAW' ? 'Raw metal' : 'Jewellery'} · {titleCase(i.item_type)}</Text></View>
           <Text style={s.heroLabel}>{sold ? 'Sold for' : 'Melt value today'}</Text>
-          <Text style={s.heroValue}>{sold ? inr(i.sale_amount) : v.current_value === null ? 'Set a rate' : inr(v.current_value)}</Text>
+          <Text style={s.heroValue}>{sold ? mv(i.sale_amount) : v.current_value === null ? 'Set a rate' : mv(v.current_value)}</Text>
           <Text style={[s.heroSubV, { color: (sold ? v.realized_pnl : v.unrealized_pnl) === null ? '#fff' : (sold ? v.realized_pnl! : v.unrealized_pnl!) >= 0 ? '#9be3bf' : '#ffb4ab' }]}>
-            {sold ? `${signedInr(v.realized_pnl)}${v.realized_pnl_pct !== null ? ` (${v.realized_pnl_pct}%)` : ''} realised` : v.unrealized_pnl === null ? 'Enter today\'s rate on the previous screen to value this' : `${signedInr(v.unrealized_pnl)}${v.unrealized_pnl_pct !== null ? ` (${v.unrealized_pnl_pct}%)` : ''} vs total paid`}
+            {sold ? `${ms(v.realized_pnl)}${v.realized_pnl_pct !== null ? ` (${v.realized_pnl_pct}%)` : ''} realised` : v.unrealized_pnl === null ? 'Enter today\'s rate on the previous screen to value this' : `${ms(v.unrealized_pnl)}${v.unrealized_pnl_pct !== null ? ` (${v.unrealized_pnl_pct}%)` : ''} vs total paid`}
           </Text>
         </View>
 
@@ -233,11 +244,11 @@ const Detail: React.FC<{ item: MetalItem; header: any; onBack: () => void; onEdi
         {!sold && (
           <Section title="Valuation today">
             <Row k={`${st.label} rate (999)`} v={v.rate_per_gram ? `${inr(v.rate_per_gram, 2)} / g · ${dateText(v.rate_date)}` : 'Not set'} />
-            <Row k="Melt value" v={inr(v.current_value)} strong />
+            <Row k="Melt value" v={mv(v.current_value)} strong />
             <Row k="Total paid" v={inr(i.total_cost, 2)} />
-            <Row k="Gain / loss on total paid" v={signedInr(v.unrealized_pnl)} color={pnlColor(v.unrealized_pnl)} strong />
-            {v.metal_pnl !== null && <Row k="Gain / loss on the metal alone" v={signedInr(v.metal_pnl)} color={pnlColor(v.metal_pnl)} />}
-            {v.premium_paid !== null && v.premium_paid > 0 && <Text style={s.hint}>You paid {inr(v.premium_paid)} above today's melt value (making charges, stones, GST and rate movement). That part is not recovered when selling to a jeweller by weight.</Text>}
+            <Row k="Gain / loss on total paid" v={ms(v.unrealized_pnl)} color={pnlColor(v.unrealized_pnl)} strong />
+            {v.metal_pnl !== null && <Row k="Gain / loss on the metal alone" v={ms(v.metal_pnl)} color={pnlColor(v.metal_pnl)} />}
+            {v.premium_paid !== null && v.premium_paid > 0 && <Text style={s.hint}>You paid {mv(v.premium_paid)} above today's melt value (making charges, stones, GST and rate movement). That part is not recovered when selling to a jeweller by weight.</Text>}
           </Section>
         )}
 

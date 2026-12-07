@@ -3,9 +3,11 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Switch } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { usePrivacy } from '../context/PrivacyContext';
 import { comingSoon } from '../utils/notify';
 
 export const SecurityScreen: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
+  const { hideBalances, setHideBalances, hidden } = usePrivacy();
   const insets = useSafeAreaInsets();
   const [biometricEnabled, setBiometricEnabled] = useState(true);
   const [fallbackEnabled, setFallbackEnabled] = useState(true);
@@ -194,6 +196,33 @@ export const SecurityScreen: React.FC<{ onBack?: () => void }> = ({ onBack }) =>
                   thumbColor={colors.onPrimary}
                 />
               </View>
+            </View>
+          </View>
+        </View>
+
+        {/* Balances: the setting behind the eye icon */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Balances & Portfolio Values</Text>
+          <View style={styles.cardList}>
+            <View style={[styles.cardListItem, { borderBottomWidth: 0 }]}>
+              <View style={styles.itemLeft}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <View style={styles.titleWithIcon}>
+                    <MaterialIcons name="visibility-off" size={18} color={colors.primary} />
+                    <Text style={styles.itemTitle}>Hide balances and portfolio values</Text>
+                  </View>
+                  <Text style={styles.itemDesc}>
+                    Account balances, net worth, portfolio and gold values show as ₹ •••• until you scan your fingerprint (or screen lock) with the eye icon.
+                    Transactions and spending are always shown. Turning this off needs a scan. {hideBalances ? (hidden ? 'Balances are hidden now.' : 'Balances are showing for the next 2 minutes.') : 'Balances are always showing.'}
+                  </Text>
+                </View>
+              </View>
+              <Switch
+                value={hideBalances}
+                onValueChange={(v) => { setHideBalances(v); }}
+                trackColor={{ false: colors.surfaceContainerHighest, true: colors.primaryContainer }}
+                thumbColor={colors.onPrimary}
+              />
             </View>
           </View>
         </View>

@@ -7,6 +7,8 @@ import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { SignalChart } from '../components/SignalChart';
 import { useBackInterceptor } from '../navigation/useBackInterceptor';
+import { usePrivacy } from '../context/PrivacyContext';
+import { MASKED_MONEY } from '../utils/money';
 
 const DISCLAIMER = 'Educational/technical signals only. Not investment advice. Do your own research.';
 const inr = (n?: number | null) => (n == null ? '–' : `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
@@ -27,7 +29,7 @@ const Disclaimer = () => (
     <Text style={s.disclaimerText}><Text style={{ fontFamily: 'Inter_700Bold' }}>{DISCLAIMER}</Text> Signals come from fixed rules on past prices and can be wrong. Nothing here places orders.</Text>
   </View>
 );
-const Levels: React.FC<{ l: any; size?: any }> = ({ l, size }) => !l ? null : (
+const Levels: React.FC<{ l: any; size?: any }> = ({ l, size }) => { const { hidden } = usePrivacy(); return !l ? null : (
   <View style={{ gap: 6 }}>
     <View style={s.grid}>
       {[['Entry zone', `${inr(l.entryLow)} – ${inr(l.entryHigh)}`], ['Stop', inr(l.stop)], ['Target 1', inr(l.target1)], ['Target 2', inr(l.target2)], ['Risk : reward', l.riskReward ? `1 : ${l.riskReward}` : '–']].map(([k, v]) => (
@@ -35,9 +37,9 @@ const Levels: React.FC<{ l: any; size?: any }> = ({ l, size }) => !l ? null : (
       ))}
     </View>
     {l.extended && <Text style={s.warn}>Price is extended above its 20-day average, so the entry waits for a pullback.</Text>}
-    {size && <Text style={s.muted}>Illustrative size: {size.quantity} shares (about {inr(size.capitalRequired)}), risking {inr(size.riskAmount)}.{size.cappedByConcentration ? ' Capped by the position-size limit.' : ''}</Text>}
+    {size && <Text style={s.muted}>Illustrative size: {size.quantity} shares (about {hidden ? MASKED_MONEY : inr(size.capitalRequired)}), risking {hidden ? MASKED_MONEY : inr(size.riskAmount)}.{size.cappedByConcentration ? ' Capped by the position-size limit.' : ''}</Text>}
   </View>
-);
+); };
 
 
 const LineChart: React.FC<{ values: number[]; height?: number; color?: string; zero?: number; min?: number; max?: number }> = ({ values, height = 90, color = '#4f46e5', zero, min, max }) => {
@@ -209,6 +211,7 @@ const HistoryTab: React.FC<{ onOpenBacktest: (b: any) => void }> = ({ onOpenBack
 
 export const SignalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const insets = useSafeAreaInsets();
+  const { hidden } = usePrivacy();
   const [tab, setTab] = useState<Tab>('top');
   const [status, setStatus] = useState<any>(null);
   const [top, setTop] = useState<any>(null);
@@ -291,7 +294,7 @@ export const SignalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               {d.signal.warnings?.length > 0 && <Text style={s.warn}>⚠ {d.signal.warnings.join(' · ')}</Text>}</View>
             {d.signal.components && <View style={s.grid}>{Object.entries(d.signal.components).map(([k, v]: any) => <View key={k} style={s.cell}><Text style={s.cellK}>{k.replace(/([A-Z])/g, ' $1')}</Text><Text style={[s.cellV, { color: v >= 0 ? '#059669' : '#dc2626' }]}>{Math.round(v)}</Text></View>)}</View>}
             {d.holding && <View style={s.card}><Text style={s.h2}>Your position</Text>
-              <Text style={s.bullet}>{d.holding.quantity} shares at avg {inr(d.holding.averageCost)} · P&L {inr(d.holding.unrealizedPnl)} ({d.holding.unrealizedPnlPct}%) · trailing stop {inr(d.holding.trailingStop)}</Text>
+              <Text style={s.bullet}>{d.holding.quantity} shares at avg {inr(d.holding.averageCost)} · P&L {hidden ? MASKED_MONEY : inr(d.holding.unrealizedPnl)} ({d.holding.unrealizedPnlPct}%) · trailing stop {inr(d.holding.trailingStop)}</Text>
               {d.holding.longTermNotes?.map((n: string, i: number) => <Text key={i} style={[s.bullet, { color: '#075985' }]}>{n}</Text>)}</View>}
           </>}
           <SignalHistory symbol={d.symbol} />
@@ -348,7 +351,7 @@ export const SignalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               <Text style={s.muted}>{h.quantity} @ avg {inr(h.averageCost)} · now {inr(h.currentPrice)}</Text>
               {h.signal ? <>
                 <Stats rows={[['Score', h.signal.score], ['Confidence', `${Math.round(h.signal.confidence * 100)}%`], ['Highest close', inr(h.highestClose)]]} />
-                <Text style={s.bullet}>P&L {inr(h.unrealizedPnl)} ({h.unrealizedPnlPct}%) · trailing stop {inr(h.trailingStop)}{h.trailingStopHit ? ' (hit)' : ''}</Text>
+                <Text style={s.bullet}>P&L {hidden ? MASKED_MONEY : inr(h.unrealizedPnl)} ({h.unrealizedPnlPct}%) · trailing stop {inr(h.trailingStop)}{h.trailingStopHit ? ' (hit)' : ''}</Text>
                 {h.signal.reasons.slice(0, 3).map((r: string, k: number) => <Text key={k} style={s.bullet}>• {r}</Text>)}
                 {h.longTermNotes?.map((n: string, k: number) => <Text key={k} style={[s.bullet, { color: '#075985' }]}>{n}</Text>)}
               </> : <Text style={s.warn}>{h.note}</Text>}

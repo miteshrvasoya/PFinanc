@@ -3,9 +3,11 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Switch } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { usePrivacy } from '../context/PrivacyContext';
 import { comingSoon } from '../utils/notify';
 
 export const BudgetsScreen: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
+  const { hidden: hideBal } = usePrivacy();
   const insets = useSafeAreaInsets();
   const [rule1, setRule1] = useState(true);
   const [rule2, setRule2] = useState(true);
@@ -46,7 +48,7 @@ export const BudgetsScreen: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
             <View>
               <Text style={styles.heroLabel}>Active Fiscal Cycle • March</Text>
               <View style={styles.heroBalanceRow}>
-                <Text style={styles.heroBalance}>₹1,45,000</Text>
+                <Text style={styles.heroBalance}>{hideBal ? '₹ ••••' : '₹1,45,000'}</Text>
                 <Text style={styles.heroBalanceSub}>allocated</Text>
               </View>
             </View>

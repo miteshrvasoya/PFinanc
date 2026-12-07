@@ -293,6 +293,43 @@ export class AutomationService {
     return results;
   }
 
+  /** The phone reports a finished scan (even one that found nothing new), so "last synced" survives a reinstall or a new phone. */
+  static async recordScan(userId: string, deviceId: string, info: { scanStartedAt?: string; scanned: number; matched: number; created: number; ignored: number; duplicates: number; errors: number; trigger?: string }) {
+    const started = info.scanStartedAt ? new Date(info.scanStartedAt) : null;
+    const startedOk = started && !Number.isNaN(started.getTime()) && started.getTime() > Date.parse('2020-01-01') && started.getTime() <= Date.now() + 5 * 60_000;
+    const stored = { ...info, scanStartedAt: startedOk ? started!.toISOString() : null };
+    await QueryHelper.query(
+      `INSERT INTO device_registrations (user_id, device_id, platform, app_version, last_scan_at, last_scan_info)
+       VALUES ($1, $2, 'android', '1.0.0', NOW(), $3)
+       ON CONFLICT (user_id, device_id) DO UPDATE SET last_scan_at = NOW(), last_scan_info = $3, last_seen_at = NOW()`,
+      [userId, deviceId, JSON.stringify(stored)]
+    );
+    return this.syncState(userId);
+  }
+
+  /** Where the SMS sync stands: when the last scan finished, the newest message already processed, and what waits for approval. */
+  static async syncState(userId: string, householdId?: string) {
+    const [scan, latest, pending] = await Promise.all([
+      QueryHelper.queryOne<{ last_scan_at: string; last_scan_info: any }>(
+        `SELECT last_scan_at, last_scan_info FROM device_registrations WHERE user_id = $1 AND last_scan_at IS NOT NULL ORDER BY last_scan_at DESC LIMIT 1`, [userId]),
+      QueryHelper.queryOne<{ latest: string | null; total: string }>(
+        `SELECT MAX(received_at) AS latest, COUNT(*)::text AS total FROM sms_ingestion_events WHERE user_id = $1`, [userId]),
+      householdId
+        ? QueryHelper.queryOne<{ n: number; oldest: string | null }>(
+            `SELECT COUNT(*)::int AS n, MIN(transaction_date) AS oldest FROM transaction_candidates WHERE household_id = $1 AND status = 'NEEDS_REVIEW'`, [householdId])
+        : Promise.resolve(null),
+    ]);
+    return {
+      lastScanAt: scan?.last_scan_at ?? null,
+      lastScanStartedAt: scan?.last_scan_info?.scanStartedAt ?? null,
+      lastScanInfo: scan?.last_scan_info ?? null,
+      latestMessageAt: latest?.latest ?? null,
+      messagesProcessed: Number(latest?.total || 0),
+      pendingDrafts: pending?.n ?? null,
+      oldestPendingDate: pending?.oldest ?? null,
+    };
+  }
+
   static async getCandidates(householdId: string) {
     return QueryHelper.query(`SELECT * FROM transaction_candidates WHERE household_id = $1 AND status = 'NEEDS_REVIEW' ORDER BY transaction_date DESC NULLS LAST, created_at DESC LIMIT 500`, [householdId]);
   }

@@ -3,9 +3,11 @@ import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { usePrivacy } from '../context/PrivacyContext';
 import { comingSoon } from '../utils/notify';
 
 export const AuditLogScreen: React.FC<{ onBack?: () => void; onNavigate?: (screen: string, params?: { filter?: string }) => void }> = ({ onBack, onNavigate }) => {
+  const { hidden: hideBal } = usePrivacy();
   const go = (screen: string, params?: { filter?: string }) => onNavigate && onNavigate(screen, params);
   const insets = useSafeAreaInsets();
   const [activeFilter, setActiveFilter] = useState('All Imports (12)');
@@ -95,7 +97,7 @@ export const AuditLogScreen: React.FC<{ onBack?: () => void; onNavigate?: (scree
               <MaterialIcons name="account-balance-wallet" size={14} color={colors.primary} />
             </View>
             <View>
-              <Text style={styles.kpiValueMain}>₹14,28,450</Text>
+              <Text style={styles.kpiValueMain}>{hideBal ? '₹ ••••' : '₹14,28,450'}</Text>
               <Text style={styles.kpiSubValue}>342 txn entries</Text>
             </View>
           </View>
@@ -258,7 +260,7 @@ export const AuditLogScreen: React.FC<{ onBack?: () => void; onNavigate?: (scree
                 </View>
                 <View style={[styles.statCol, { alignItems: 'flex-end' }]}>
                   <Text style={styles.statLabel}>NAV Rebalance</Text>
-                  <Text style={styles.statValuePrimaryBold}>₹9,20,000 (8 Folios)</Text>
+                  <Text style={styles.statValuePrimaryBold}>{hideBal ? '₹ ••••' : '₹9,20,000'} (8 Folios)</Text>
                 </View>
               </View>
 

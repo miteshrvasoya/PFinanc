@@ -31,6 +31,7 @@ const layer = (name, size, z) => `<img src="file://${path.join(src, name)}" styl
   await render('android-icon-monochrome.png', page(layer('monochrome.svg', 1024, 1), 1024), 1024, true);
   await render('icon.png', page(layer('background.svg', 1024, 1) + layer('foreground.svg', 1024, 2), 1024), 1024, false);
   await render('splash-icon.png', page(layer('foreground.svg', 1024, 1), 1024), 1024, true);
+  await render('notification-icon.png', page(layer('notification.svg', 96, 1), 96), 96, true);
   await render('favicon.png', page(layer('background.svg', 128, 1) + layer('foreground.svg', 128, 2), 128), 128, false);
   await browser.close();
 })();

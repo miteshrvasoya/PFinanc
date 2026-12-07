@@ -9,6 +9,7 @@ import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { AIChatPanel } from '../components/AIChatPanel';
 import { useBackInterceptor } from '../navigation/useBackInterceptor';
+import { usePrivacy } from '../context/PrivacyContext';
 
 type Provider = 'OPENROUTER' | 'OPENAI' | 'GEMINI' | 'ANTHROPIC';
 
@@ -51,12 +52,14 @@ const SEVERITY: Record<string, { icon: any; color: string }> = {
   critical: { icon: 'error', color: colors.error },
 };
 
-const rupees = (v?: number) => `₹${Math.round(v || 0).toLocaleString('en-IN')}`;
 const scoreLabel = (s: number) => (s >= 75 ? 'Healthy' : s >= 50 ? 'Needs some care' : 'Needs attention');
 const scoreColor = (s: number) => (s >= 75 ? colors.primaryContainer : s >= 50 ? '#b45309' : colors.error);
 
 export const AIAdvisorScreen: React.FC<Props> = ({ onBack, onNavigate }) => {
   const insets = useSafeAreaInsets();
+  // AI-written text and suggested amounts can quote portfolio figures, so they follow the privacy setting.
+  const { hidden, text: mask } = usePrivacy();
+  const rupees = (v?: number) => (hidden ? '₹ ••••' : `₹${Math.round(v || 0).toLocaleString('en-IN')}`);
   const [view, setView] = useState<'report' | 'settings'>('report');
   // Android back leaves the settings pane for the report before leaving the screen.
   useBackInterceptor(view === 'settings', () => setView('report'));
@@ -361,7 +364,7 @@ export const AIAdvisorScreen: React.FC<Props> = ({ onBack, onNavigate }) => {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.scoreLabel}>{scoreLabel(r.financialHealthScore)}</Text>
-                <Text style={styles.summary}>{r.summary}</Text>
+                <Text style={styles.summary}>{mask(r.summary)}</Text>
               </View>
             </View>
             {r.scoreBreakdown && (
@@ -388,8 +391,8 @@ export const AIAdvisorScreen: React.FC<Props> = ({ onBack, onNavigate }) => {
                 <View key={idx} style={[styles.insight, idx > 0 && styles.insightBorder]}>
                   <MaterialIcons name={sev.icon} size={22} color={sev.color} />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.insightTitle}>{i.title}</Text>
-                    <Text style={styles.insightDetail}>{i.detail}</Text>
+                    <Text style={styles.insightTitle}>{mask(i.title)}</Text>
+                    <Text style={styles.insightDetail}>{mask(i.detail)}</Text>
                   </View>
                 </View>
               );
@@ -408,9 +411,9 @@ export const AIAdvisorScreen: React.FC<Props> = ({ onBack, onNavigate }) => {
                       <View style={[styles.pill, { backgroundColor: pr.bg }]}><Text style={[styles.pillText, { color: pr.fg }]}>{pr.label}</Text></View>
                       <Text style={styles.recAction}>{ACTION_LABEL[rec.action] || rec.action}</Text>
                     </View>
-                    <Text style={styles.recTitle}>{rec.title}</Text>
+                    <Text style={styles.recTitle}>{mask(rec.title)}</Text>
                     {!!rec.security && rec.securityType !== 'GENERAL' && <Text style={styles.recSecurity}>{rec.security}</Text>}
-                    <Text style={styles.insightDetail}>{rec.reason}</Text>
+                    <Text style={styles.insightDetail}>{mask(rec.reason)}</Text>
                     {rec.suggestedAmountInr > 0 && <Text style={styles.recAmount}>Suggested: {rupees(rec.suggestedAmountInr)}</Text>}
                   </View>
                 );
@@ -427,7 +430,7 @@ export const AIAdvisorScreen: React.FC<Props> = ({ onBack, onNavigate }) => {
                   <View key={`s${idx}`} style={styles.planRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.insightTitle}>{p.fund}</Text>
-                      <Text style={styles.insightDetail}>{p.reason}</Text>
+                      <Text style={styles.insightDetail}>{mask(p.reason)}</Text>
                     </View>
                     <Text style={styles.planAmt}>{rupees(p.amount)}</Text>
                   </View>
@@ -436,7 +439,7 @@ export const AIAdvisorScreen: React.FC<Props> = ({ onBack, onNavigate }) => {
                   <View key={`k${idx}`} style={styles.planRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.insightTitle}>{p.stock}</Text>
-                      <Text style={styles.insightDetail}>{p.reason}</Text>
+                      <Text style={styles.insightDetail}>{mask(p.reason)}</Text>
                     </View>
                     <Text style={styles.planAmt}>{rupees(p.amount)}</Text>
                   </View>

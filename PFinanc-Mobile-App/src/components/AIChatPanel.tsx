@@ -5,6 +5,7 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { colors } from '../theme/colors';
+import { usePrivacy } from '../context/PrivacyContext';
 import { apiClient } from '../api/client';
 import { RichText } from './RichText';
 
@@ -37,6 +38,7 @@ const STARTERS: Record<Focus, string[]> = {
 };
 
 export const AIChatPanel: React.FC<Props> = ({ onOpenSettings, onOpenConnect, providerLabel, modelName }) => {
+  const { text: mask } = usePrivacy(); // assistant replies can quote balances, so amounts follow the privacy setting
   const [mode, setMode] = useState<'chat' | 'history'>('chat');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [title, setTitle] = useState('New chat');
@@ -264,7 +266,7 @@ export const AIChatPanel: React.FC<Props> = ({ onOpenSettings, onOpenConnect, pr
           <View key={m.id} style={[styles.bubble, m.role === 'user' ? styles.userBubble : styles.aiBubble]}>
             {m.role === 'user'
               ? <Text style={[styles.userText]}>{m.content}</Text>
-              : <RichText text={m.content} />}
+              : <RichText text={mask(m.content)} />}
             {m.role === 'assistant' && (
               <View style={styles.bubbleActions}>
                 <Pressable onPress={() => copy(m)} hitSlop={8} style={styles.actionBtn}>

@@ -1,7 +1,7 @@
 import { Platform, PermissionsAndroid } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiClient } from './client';
-import { RawSMS, looksLikeTransaction, scanStart, toTimestamp } from './smsFilter';
+import { RawSMS, looksLikeTransaction, lastScanFor, mergeHashes, scanStart, splitUnsent, toTimestamp } from './smsFilter';
 
 export type { RawSMS } from './smsFilter';
 
@@ -17,6 +17,7 @@ if (Platform.OS === 'android') {
 }
 
 const LAST_SCAN_KEY = 'sms_last_scan_at';
+const SENT_KEY = 'sms_sent_hashes';
 const PAGE_SIZE = 500;
 const MAX_SCANNED = 10_000;   // safety stop for very large inboxes
 
@@ -29,6 +30,7 @@ export interface SMSCandidate {
 }
 
 export interface SyncSummary {
+  sent?: number;          // messages uploaded this time
   created: number;        // new drafts to review
   duplicates: number;     // the same payment already recorded or already shown (e.g. bank + app alerts)
   alreadySeen: number;    // messages sent on an earlier scan
@@ -111,9 +113,9 @@ async function setLastScanAt(ts: number) { try { await AsyncStorage.setItem(LAST
  * newest 300 messages and only then filtered, so a busy inbox of OTPs and offers hid weeks of real transactions.
  * After the first scan only messages since the previous successful scan (with a small overlap) are read.
  */
-export async function scanInbox(opts: { daysBack?: number; full?: boolean } = {}): Promise<InboxScan> {
+export async function scanInbox(opts: { daysBack?: number; full?: boolean; lastScanAt?: number | null } = {}): Promise<InboxScan> {
   const now = Date.now();
-  const windowStart = scanStart(now, opts.daysBack ?? 90, await getLastScanAt(), !!opts.full);
+  const windowStart = scanStart(now, opts.daysBack ?? 90, opts.lastScanAt !== undefined ? opts.lastScanAt : await getLastScanAt(), !!opts.full);
   const result: InboxScan = { messages: [], scanned: 0, windowStart, scanStartedAt: now, truncated: false };
   if (!SmsAndroid) return result;
 
@@ -148,11 +150,10 @@ export function buildCandidatesPayload(smsList: RawSMS[]): SMSCandidate[] {
 
 /**
  * Send candidates to the backend in batches and summarise what happened. A failing batch is recorded and the
- * rest still go. The "last scan" time is only moved forward when every batch got through, so a flaky connection
- * never makes the next scan skip messages.
+ * rest still go.
  */
-export async function syncSmsCandidates(candidates: SMSCandidate[], scanStartedAt?: number): Promise<SyncSummary> {
-  const summary: SyncSummary = { created: 0, duplicates: 0, alreadySeen: 0, ignored: 0, errors: 0 };
+export async function syncSmsCandidates(candidates: SMSCandidate[]): Promise<SyncSummary> {
+  const summary: SyncSummary = { sent: candidates.length, created: 0, duplicates: 0, alreadySeen: 0, ignored: 0, errors: 0 };
   const deviceId = await getDeviceId();
   const BATCH = 40;
   let consecutiveFailures = 0;
@@ -177,7 +178,6 @@ export async function syncSmsCandidates(candidates: SMSCandidate[], scanStartedA
       if (++consecutiveFailures >= 2) { summary.errors += candidates.length - (i + BATCH); break; }
     }
   }
-  if (summary.errors === 0 && scanStartedAt) await setLastScanAt(scanStartedAt);
   return summary;
 }
 
@@ -192,4 +192,51 @@ function hash53(str: string): string {
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+// ── One full scan: read, send only what is new, remember where we got to ────────────────────────
+
+export interface ScanRun {
+  scan: InboxScan;
+  summary: SyncSummary;
+  skippedAlreadySent: number;
+}
+
+async function loadSent(): Promise<string[]> {
+  try { const v = await AsyncStorage.getItem(SENT_KEY); const a = v ? JSON.parse(v) : []; return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
+
+/** What the server knows about the last scan and the drafts waiting for approval. */
+export async function fetchSyncState(): Promise<{ lastScanAt: string | null; lastScanStartedAt: string | null; latestMessageAt: string | null; pendingDrafts: number | null; lastScanInfo: any } | null> {
+  try { const res = await apiClient.get('/api/automation/sync-state'); return res?.data ?? null; } catch { return null; }
+}
+
+/**
+ * The whole scan, used by the screen and the background task:
+ *  - starts from the last successful scan (this phone's record, else the server's after a reinstall), with a small overlap;
+ *  - uploads only messages not sent before, so the overlap costs nothing;
+ *  - only when every batch got through does it move the "last scan" forward, remember the messages and tell the server.
+ */
+export async function scanAndSync(opts: { daysBack?: number; full?: boolean; trigger?: 'MANUAL' | 'BACKGROUND' } = {}): Promise<ScanRun> {
+  const trigger = opts.trigger ?? 'MANUAL';
+  let since: number | null = await getLastScanAt();
+  if (since === null && !opts.full) since = lastScanFor(null, await fetchSyncState());
+  const scan = await scanInbox({ daysBack: opts.daysBack, full: opts.full, lastScanAt: since });
+
+  const payload = buildCandidatesPayload(scan.messages);
+  const sentBefore = await loadSent();
+  const { fresh, skipped } = splitUnsent(payload, new Set(sentBefore));
+  const summary: SyncSummary = fresh.length > 0
+    ? await syncSmsCandidates(fresh)
+    : { sent: 0, created: 0, duplicates: 0, alreadySeen: 0, ignored: 0, errors: 0 };
+
+  if (summary.errors === 0) {
+    await setLastScanAt(scan.scanStartedAt);
+    try { await AsyncStorage.setItem(SENT_KEY, JSON.stringify(mergeHashes(sentBefore, payload.map((c) => c.messageHash)))); } catch {}
+    apiClient.post('/api/automation/scan-complete', {
+      scanStartedAt: new Date(scan.scanStartedAt).toISOString(), scanned: scan.scanned, matched: scan.messages.length,
+      created: summary.created, ignored: summary.ignored, duplicates: summary.duplicates + summary.alreadySeen, errors: 0, trigger,
+    }, { 'x-device-id': await getDeviceId() }).catch(() => undefined);
+  }
+  return { scan, summary, skippedAlreadySent: skipped };
 }

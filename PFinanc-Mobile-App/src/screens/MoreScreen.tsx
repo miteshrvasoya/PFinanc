@@ -8,6 +8,8 @@ import { FamilyScopeModal } from '../components/FamilyScopeModal';
 import { InviteMemberModal } from '../components/InviteMemberModal';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { usePrivacy } from '../context/PrivacyContext';
+import { PrivacyEye } from '../components/PrivacyEye';
 
 
 export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = ({ onNavigate }) => {
@@ -15,7 +17,7 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
   const displayName = user?.name || 'Your account';
   const initials = displayName.split(' ').filter(Boolean).slice(0, 2).map((w: string) => w[0]?.toUpperCase()).join('') || 'U';
   const insets = useSafeAreaInsets();
-  const [isPrivacyMasked, setIsPrivacyMasked] = useState(false);
+  const { hidden: isPrivacyMasked } = usePrivacy();
   const [activeTab, setActiveTab] = useState<'personal' | 'family'>('family');
   const [isScopeModalVisible, setIsScopeModalVisible] = useState(false);
   const [isInviteModalVisible, setIsInviteModalVisible] = useState(false);
@@ -43,8 +45,6 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
     fetchNetWorth();
   }, []);
 
-  const togglePrivacy = () => setIsPrivacyMasked(!isPrivacyMasked);
-
   const formatCurrency = (val: number) => `₹${Math.abs(val || 0).toLocaleString('en-IN')}`;
 
   // Computed display value
@@ -70,13 +70,7 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
             </View>
           </View>
         </View>
-        <Pressable style={styles.iconButton} onPress={togglePrivacy}>
-          <MaterialIcons 
-            name={isPrivacyMasked ? "visibility-off" : "visibility"} 
-            size={20} 
-            color={colors.primary} 
-          />
-        </Pressable>
+        <PrivacyEye style={styles.iconButton} size={20} />
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -319,6 +313,19 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
                 <View>
                   <Text style={styles.moduleItemTitle}>Connect Claude / ChatGPT</Text>
                   <Text style={styles.moduleItemDesc}>Let your AI assistant analyse your portfolio (MCP)</Text>
+                </View>
+              </View>
+              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('reports')}>
+              <View style={styles.moduleItemLeft}>
+                <View style={styles.moduleIconBox}>
+                  <MaterialIcons name="summarize" size={22} color={colors.primaryContainer} />
+                </View>
+                <View>
+                  <Text style={styles.moduleItemTitle}>Weekly & Monthly Reports</Text>
+                  <Text style={styles.moduleItemDesc}>How you spent, with AI insights</Text>
                 </View>
               </View>
               <MaterialIcons name="chevron-right" size={20} color={colors.outline} />

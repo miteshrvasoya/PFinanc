@@ -3,9 +3,11 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Switch, Image } from 're
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { usePrivacy } from '../context/PrivacyContext';
 import { comingSoon } from '../utils/notify';
 
 export const FamilyMemberScreen: React.FC<{ onBack?: () => void; onNavigate?: (screen: string, params?: { filter?: string }) => void }> = ({ onBack, onNavigate }) => {
+  const { hidden: hideBal } = usePrivacy();
   const go = (screen: string, params?: { filter?: string }) => onNavigate && onNavigate(screen, params);
   const insets = useSafeAreaInsets();
   const [role, setRole] = useState('Co-Manager');
@@ -94,7 +96,7 @@ export const FamilyMemberScreen: React.FC<{ onBack?: () => void; onNavigate?: (s
                 </View>
               </View>
               <View style={styles.gridItemContent}>
-                <Text style={styles.gridItemValue}>₹4,85,000</Text>
+                <Text style={styles.gridItemValue}>{hideBal ? '₹ ••••' : '₹4,85,000'}</Text>
                 <Text style={styles.gridItemDesc}>Linked: ICICI Joint Savings + PPF</Text>
               </View>
             </View>
@@ -240,7 +242,7 @@ export const FamilyMemberScreen: React.FC<{ onBack?: () => void; onNavigate?: (s
               </View>
             </View>
             <View style={styles.accountRight}>
-              <Text style={styles.accountAmount}>₹1,85,000</Text>
+              <Text style={styles.accountAmount}>{hideBal ? '₹ ••••' : '₹1,85,000'}</Text>
               <View style={styles.syncStatus}>
                 <View style={styles.syncStatusDot} />
                 <Text style={styles.syncStatusText}>Active Sync</Text>
@@ -259,7 +261,7 @@ export const FamilyMemberScreen: React.FC<{ onBack?: () => void; onNavigate?: (s
               </View>
             </View>
             <View style={styles.accountRight}>
-              <Text style={styles.accountAmount}>₹3,00,000</Text>
+              <Text style={styles.accountAmount}>{hideBal ? '₹ ••••' : '₹3,00,000'}</Text>
               <Text style={styles.accountSubtitleRight}>Verified Co-owner</Text>
             </View>
           </View>

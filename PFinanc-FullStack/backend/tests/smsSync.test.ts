@@ -235,3 +235,46 @@ describe('approve, reject and safety', () => {
     expect(res.body[0].status).toBe('CANDIDATE_CREATED');
   });
 });
+
+describe('scan state (last sync time)', () => {
+  const state = async (t = jwt, hh = householdId) => (await request(app).get('/api/automation/sync-state').set(headers(t, hh))).body.data;
+  const scanDone = (body: any, device = 'dev-test-1', t = jwt, hh = householdId) => request(app).post('/api/automation/scan-complete').set(headers(t, hh, device)).send(body);
+
+  it('reports the newest message processed and what is waiting for review', async () => {
+    const s = await state();
+    expect(s.latestMessageAt).toBeTruthy();
+    expect(s.messagesProcessed).toBeGreaterThan(10);
+    expect(s.pendingDrafts).toBe((await pending()).length);
+    expect(s.oldestPendingDate).toBeTruthy();
+  });
+
+  it('stores when a scan finished, even one that found nothing, and returns it later', async () => {
+    const before = Date.now();
+    const started = new Date(before - 4000).toISOString();
+    const res = await scanDone({ scanStartedAt: started, scanned: 120, matched: 0, created: 0, ignored: 0, duplicates: 0, errors: 0, trigger: 'BACKGROUND' });
+    expect(res.status).toBe(200);
+    const s = await state();
+    expect(Date.parse(s.lastScanAt)).toBeGreaterThanOrEqual(before - 1000);
+    expect(s.lastScanStartedAt).toBe(started);
+    expect(s.lastScanInfo).toMatchObject({ scanned: 120, matched: 0, trigger: 'BACKGROUND' });
+  });
+
+  it('keeps the newest scan across devices and ignores a made-up start time', async () => {
+    await scanDone({ scanStartedAt: '1999-01-01T00:00:00Z', scanned: 5, matched: 5, created: 5, ignored: 0, duplicates: 0, errors: 0 }, 'dev-other');
+    const s = await state();
+    expect(s.lastScanInfo.scanned).toBe(5);                  // newest scan, from the other device
+    expect(s.lastScanStartedAt).toBeNull();                  // 1999 is not believable, so it is not stored
+    await scanDone({ scanStartedAt: new Date(Date.now() + 3_600_000).toISOString(), scanned: 1, matched: 1 }, 'dev-other');
+    expect((await state()).lastScanStartedAt).toBeNull();    // nor is a time in the future
+  });
+
+  it('validates the report and keeps users apart', async () => {
+    expect((await scanDone({ scanned: -1, matched: 0 })).status).toBe(400);
+    expect((await scanDone({ scanned: 'many', matched: 0 })).status).toBe(400);
+    expect((await scanDone({ scanned: 1.5, matched: 0 })).status).toBe(400);
+    expect((await request(app).post('/api/automation/scan-complete').set({ Authorization: `Bearer ${jwt}`, 'x-household-id': householdId }).send({ scanned: 1, matched: 1 })).status).toBe(400);
+    const theirs = await state(strangerJwt, strangerHousehold);
+    expect(theirs).toMatchObject({ lastScanAt: null, latestMessageAt: null, messagesProcessed: 0, pendingDrafts: 0 });
+    expect((await request(app).get('/api/automation/sync-state')).status).toBe(401);
+  });
+});

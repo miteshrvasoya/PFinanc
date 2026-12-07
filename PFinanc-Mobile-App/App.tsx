@@ -18,6 +18,7 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { PrivacyProvider } from './src/context/PrivacyContext';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { TransactionsScreen } from './src/screens/TransactionsScreen';
@@ -30,6 +31,10 @@ import { McpSetupScreen } from './src/screens/McpSetupScreen';
 import { AngelOneScreen } from './src/screens/AngelOneScreen';
 import { SignalsScreen } from './src/screens/SignalsScreen';
 import { MetalsScreen } from './src/screens/MetalsScreen';
+import { ReportsScreen } from './src/screens/ReportsScreen';
+import * as Notifications from 'expo-notifications';
+import { loadSettings } from './src/background/autoScanSettings';
+import { syncBackgroundRegistration } from './src/background/smsTask';
 import { StatementImportScreen } from './src/screens/StatementImportScreen';
 import { SecurityScreen } from './src/screens/SecurityScreen';
 import { FamilyMemberScreen } from './src/screens/FamilyMemberScreen';
@@ -73,6 +78,7 @@ const MainNavigator = () => {
   const [isUnlocked, setIsUnlocked] = useState(false);
 
   const [refreshKey, setRefreshKey] = useState(0);
+  const [reportsKind, setReportsKind] = useState<'weekly' | 'monthly'>('weekly');
 
   const openAdd = (type: 'expense' | 'income' | 'transfer') => {
     setQuickAddInitialTab(type === 'income' ? 'Income' : type === 'transfer' ? 'Transfer' : 'Expense');
@@ -95,6 +101,7 @@ const MainNavigator = () => {
       if (target === 'history') setTxnFilter({ value: params?.filter ?? 'All', nonce: Date.now() });
       return;
     }
+    if (target === 'reports') setReportsKind(params?.filter === 'monthly' ? 'monthly' : 'weekly');
     const cur = navRef.current.current.screen;
     // Steps of the vault set-up flow replace each other, and finishing it forgets the steps so Back leaves the flow.
     const replace = (cur === 'vaultSecuritySetup' && target === 'vaultReady') || (cur === 'vaultReady' && target === 'vaultOverview');
@@ -109,6 +116,29 @@ const MainNavigator = () => {
     if (!r.atRoot) update(r.state);
     return r.atRoot;
   };
+  const signedIn = !!user && isUnlocked;
+
+  // Background scanning: keep Android's task in step with the setting, and open the right screen when a notification is tapped.
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !signedIn) return;
+    let sub: { remove: () => void } | null = null;
+    const open = (data: any) => {
+      if (data?.screen === 'smsReview') navigateRef.current('smsReview');
+      else if (data?.screen === 'reports') navigateRef.current('reports', { filter: data?.kind });
+    };
+    (async () => {
+      try {
+        syncBackgroundRegistration((await loadSettings()).enabled);
+        const last = await Notifications.getLastNotificationResponseAsync(); // the app was opened by tapping one
+        if (last) { open(last.notification.request.content.data); Notifications.clearLastNotificationResponseAsync().catch(() => undefined); }
+        sub = Notifications.addNotificationResponseReceivedListener((r) => open(r.notification.request.content.data));
+      } catch { /* notifications are optional */ }
+    })();
+    return () => { sub?.remove(); };
+  }, [signedIn]);
+
   const lastBackAt = useRef(0);
   const closeOverlays = useRef<() => boolean>(() => false);
   closeOverlays.current = () => {
@@ -119,7 +149,6 @@ const MainNavigator = () => {
   };
   const goBackRef = useRef(goBack);
   goBackRef.current = goBack;
-  const signedIn = !!user && isUnlocked;
   useEffect(() => {
     if (Platform.OS !== 'android' || !signedIn) return; // the sign-in and lock screens keep the system default
     // Registered once, so screens that register their own handler later (detail pages, forms) are asked first.
@@ -162,6 +191,7 @@ const MainNavigator = () => {
       {activeScreen === 'insights' && <InsightsScreen onBack={goBack} />}
       {activeScreen === 'budgets' && <BudgetsScreen onBack={goBack} />}
       {activeScreen === 'advisor' && <AIAdvisorScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'reports' && <ReportsScreen onBack={goBack} onNavigate={navigate} initialKind={reportsKind} />}
       {activeScreen === 'metals' && <MetalsScreen onBack={goBack} />}
       {activeScreen === 'signals' && <SignalsScreen onBack={goBack} />}
       {activeScreen === 'angelone' && <AngelOneScreen onBack={goBack} />}
@@ -251,7 +281,9 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="light" />
       <AuthProvider>
-        <MainNavigator />
+        <PrivacyProvider>
+          <MainNavigator />
+        </PrivacyProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

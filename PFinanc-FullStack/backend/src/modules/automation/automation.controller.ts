@@ -27,6 +27,29 @@ export class AutomationController {
     }
   }
 
+  static async scanComplete(req: Request, res: Response) {
+    try {
+      const deviceId = String(req.headers['x-device-id'] || '').trim();
+      if (!deviceId || deviceId.length > 200) return res.status(400).json({ error: 'Device ID required', code: 'DEVICE_ID_REQUIRED' });
+      const b = req.body || {};
+      const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1_000_000 ? (v as number) : null);
+      const fields = { scanned: n(b.scanned), matched: n(b.matched), created: n(b.created ?? 0), ignored: n(b.ignored ?? 0), duplicates: n(b.duplicates ?? 0), errors: n(b.errors ?? 0) };
+      if (Object.values(fields).some((v) => v === null)) return res.status(400).json({ error: 'scanned, matched, created, ignored, duplicates and errors must be whole numbers', code: 'INVALID_BODY' });
+      const trigger = ['MANUAL', 'BACKGROUND'].includes(b.trigger) ? b.trigger : 'MANUAL';
+      res.json({ success: true, data: await AutomationService.recordScan(req.user!.id, deviceId, { ...(fields as any), scanStartedAt: typeof b.scanStartedAt === 'string' ? b.scanStartedAt : undefined, trigger }) });
+    } catch (err: any) {
+      fail(res, err);
+    }
+  }
+
+  static async syncState(req: Request, res: Response) {
+    try {
+      res.json({ success: true, data: await AutomationService.syncState(req.user!.id, getHouseholdId(req)) });
+    } catch (err: any) {
+      fail(res, err);
+    }
+  }
+
   static async getCandidates(req: Request, res: Response) {
     try {
       res.json(await AutomationService.getCandidates(getHouseholdId(req)));

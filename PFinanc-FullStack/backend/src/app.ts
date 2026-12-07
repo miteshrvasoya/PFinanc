@@ -24,6 +24,8 @@ import { statementImportsRoutes } from './modules/statement-imports/statementImp
 import { aiAdvisorRouter } from './modules/ai-advisor/aiAdvisor.routes.js';
 import { angelOneRouter } from './modules/angelone/angelOne.routes.js';
 import { AngelOneScheduler } from './modules/angelone/angelOneScheduler.js';
+import { reportsRouter } from './modules/reports/reports.routes.js';
+import { ReportsScheduler } from './modules/reports/reports.scheduler.js';
 import { signalsRouter, watchlistRouter } from './modules/signals/signals.routes.js';
 import { SignalsScheduler } from './modules/signals/signalsScheduler.js';
 import { mcpManagementRouter } from './modules/mcp/mcp.routes.js';
@@ -84,6 +86,7 @@ app.use('/api/rent', rentRouter);
 app.use('/api/mcp', mcpManagementRouter);
 app.use('/api/integrations/angelone', angelOneRouter);
 app.use('/api/signals', signalsRouter);
+app.use('/api/reports', reportsRouter);
 app.use('/api/watchlist', watchlistRouter);
 
 // MCP server endpoint for external AI assistants (Claude, ChatGPT, ...). Auth is its own access token, not the app JWT.
@@ -108,6 +111,7 @@ if (process.env.NODE_ENV !== 'test') {
         AIAdvisorScheduler.start();
         AngelOneScheduler.start();
         SignalsScheduler.start();
+        ReportsScheduler.start();
       });
     } catch (err) {
       console.error('Failed to initialize database on startup:', err);

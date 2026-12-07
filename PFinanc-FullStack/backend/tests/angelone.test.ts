@@ -454,3 +454,59 @@ describe('Price refresh through the default provider chain', () => {
     expect(Number(price.rows[0].volume)).toBe(12345);
   });
 });
+
+describe('One-tap portfolio refresh', () => {
+  const refresh = () => request(app).post('/api/integrations/angelone/portfolio/refresh').set(auth());
+  const portfolioPrice = async () =>
+    ((await request(app).get('/api/investments/portfolio/holdings?view=personal').set(auth())).body.data as any[]).find((h) => h.symbol === 'AOTEST1');
+
+  it('pulls holdings and prices in one call and the app then shows the new data', async () => {
+    holdings = [rawHolding({ quantity: 30, averageprice: 110, ltp: 150 })];
+    const res = await refresh();
+    expect(res.status).toBe(200);
+    expect(res.body.data.holdings).toMatchObject({ holdings: 1, snapshotsSaved: 1 });
+    expect(res.body.data.prices).toBeTruthy();
+    expect(res.body.data.pricesError).toBeNull();
+    expect(Date.now() - Date.parse(res.body.data.syncedAt)).toBeLessThan(10_000);
+    expect(await portfolioPrice()).toMatchObject({ current_quantity: 30, current_price: 150, current_value: 4500 });
+  });
+
+  it('is stored: the next load shows the same data without calling Angel One again', async () => {
+    calls = [];
+    expect(await portfolioPrice()).toMatchObject({ current_quantity: 30, current_price: 150 });
+    expect(callsTo('/getAllHolding')).toHaveLength(0);
+    const status = await request(app).get('/api/integrations/angelone/status').set(auth());
+    expect(status.body.data.lastSync.holdings.status).toBe('OK');
+  });
+
+  it('joins a refresh already running instead of logging in twice', async () => {
+    holdings = [rawHolding({ quantity: 30, averageprice: 110, ltp: 155 })];
+    calls = [];
+    const pa = AngelOneService.refreshPortfolio(householdId, userId);
+    const pb = AngelOneService.refreshPortfolio(householdId, userId);
+    expect(pb).toBe(pa);
+    const [a, b] = await Promise.all([pa, pb]);
+    expect(callsTo('/getAllHolding')).toHaveLength(1);
+    expect(a.syncedAt).toBe(b.syncedAt);
+  });
+
+  it('fails clearly, without half-saving, when the broker login is rejected', async () => {
+    const before = await portfolioPrice();
+    responders.push((c) => (path(c).endsWith('/loginByPassword') ? err('AB1000', 'Invalid Email Or Password') : undefined));
+    const res = await refresh();
+    expect(res.status).toBe(502);
+    expect(res.body.error.message).toBeTruthy();
+    expect(JSON.stringify(res.body)).not.toContain(SECRETS.pin);
+    expect(await portfolioPrice()).toMatchObject({ current_price: before.current_price });
+  });
+
+  it('says it is not configured instead of trying', async () => {
+    const saved = config.angelOne.apiKey;
+    config.angelOne.apiKey = '';
+    try {
+      const res = await refresh();
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('NOT_CONFIGURED');
+    } finally { config.angelOne.apiKey = saved; }
+  });
+});

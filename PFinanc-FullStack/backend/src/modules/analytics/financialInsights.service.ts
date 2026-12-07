@@ -156,6 +156,49 @@ export class FinancialInsightsService {
     return { ...overview, insights: this.deriveInsights(overview) };
   }
 
+  /** Extras the weekly/monthly reports need for an exact period: daily spend, transaction count and monthly budgets. */
+  static async periodExtras(p: OverviewParams, start: string, end: string, withBudgets: boolean) {
+    const params: any[] = [p.householdId, start, end];
+    const scope = this.accountScope(p, params);
+    const [daily, counts] = await Promise.all([
+      QueryHelper.query<any>(
+        `SELECT to_char(t.transaction_date, 'YYYY-MM-DD') AS date, COALESCE(SUM(t.amount), 0)::float AS spend
+         FROM transactions t JOIN accounts a ON a.id = t.account_id
+         WHERE t.household_id = $1 AND t.status = 'CONFIRMED' AND t.transaction_date BETWEEN $2 AND $3
+           AND t.transaction_type IN (${EXPENSE_REPORT_SQL}) AND ${scope}
+         GROUP BY 1 ORDER BY 1`,
+        params
+      ),
+      QueryHelper.queryOne<any>(
+        `SELECT COUNT(*)::int AS n FROM transactions t JOIN accounts a ON a.id = t.account_id
+         WHERE t.household_id = $1 AND t.status = 'CONFIRMED' AND t.transaction_date BETWEEN $2 AND $3
+           AND t.transaction_type IN (${INCOME_REPORT_SQL}, ${EXPENSE_REPORT_SQL}) AND ${scope}`,
+        params
+      ),
+    ]);
+    let budgets: Array<{ category: string; budget: number; spent: number; usedPct: number | null }> = [];
+    if (withBudgets) {
+      const bp: any[] = [p.householdId, start, end];
+      const bscope = this.accountScope(p, bp);
+      const rows = await QueryHelper.query<any>(
+        `SELECT COALESCE(c.name, 'Overall') AS category, b.amount::float AS budget,
+                COALESCE((
+                  SELECT SUM(t.amount) FROM transactions t JOIN accounts a ON a.id = t.account_id
+                  WHERE t.household_id = b.household_id AND t.status = 'CONFIRMED' AND t.transaction_type IN (${EXPENSE_REPORT_SQL})
+                    AND t.transaction_date BETWEEN $2 AND $3
+                    AND (b.category_id IS NULL OR t.category_id = b.category_id
+                         OR t.category_id IN (SELECT id FROM categories WHERE parent_category_id = b.category_id))
+                    AND ${bscope}
+                ), 0)::float AS spent
+         FROM budgets b LEFT JOIN categories c ON c.id = b.category_id
+         WHERE b.household_id = $1 AND b.period = 'MONTHLY'`,
+        bp
+      );
+      budgets = rows.map((r) => ({ category: r.category, budget: round2(r.budget), spent: round2(r.spent), usedPct: pct(r.spent, r.budget) }));
+    }
+    return { daily: daily as Array<{ date: string; spend: number }>, transactionCount: counts?.n || 0, budgets };
+  }
+
   // ─── Queries ──────────────────────────────────────────────────────────────
 
   private static async totals(p: OverviewParams, start: string, end: string) {

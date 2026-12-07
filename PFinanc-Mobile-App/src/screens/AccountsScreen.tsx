@@ -7,6 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
+import { usePrivacy } from '../context/PrivacyContext';
+import { PrivacyEye } from '../components/PrivacyEye';
 
 interface Account {
   id: string;
@@ -68,7 +70,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({ onBack }) => {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [form, setForm] = useState<AccountFormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
-  const [isPrivacyMasked, setIsPrivacyMasked] = useState(false);
+  const { hidden: isPrivacyMasked } = usePrivacy();
 
   const fetchAccounts = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -270,9 +272,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({ onBack }) => {
           </View>
         </View>
         <View style={styles.headerActions}>
-          <Pressable style={styles.iconBtn} onPress={() => setIsPrivacyMasked(p => !p)}>
-            <MaterialIcons name={isPrivacyMasked ? 'visibility-off' : 'visibility'} size={20} color={colors.primary} />
-          </Pressable>
+          <PrivacyEye style={styles.iconBtn} size={20} />
           <Pressable style={styles.addBtn} onPress={openAddModal}>
             <MaterialIcons name="add" size={18} color={colors.onPrimary} />
             <Text style={styles.addBtnText}>Add</Text>

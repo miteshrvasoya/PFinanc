@@ -99,3 +99,29 @@ See [stock-signals.md](stock-signals.md) for the rules.
 | GET | `/api/signals/:symbol` | Detail with chart series |
 | GET / POST | `/api/watchlist` | List / add `{ symbol }` |
 | DELETE | `/api/watchlist/:symbolOrId` | Remove |
+
+## Reports (weekly / monthly AI spending report)
+
+All routes need `Authorization` and `x-household-id`. Reports are per user (private accounts stay private).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/reports/:kind?offset=0` | `kind` is `weekly` or `monthly`; `offset` 0 = current (live, not stored), 1 = last completed, … Add `regenerate=true` to rewrite the text. |
+| GET | `/api/reports/list/:kind` | Stored past reports. |
+| POST | `/api/reports/ensure` | Creates any finished weekly/monthly report that is missing (used by the app, so no server cron is required). |
+| GET | `/api/reports/status` | Latest stored report per kind, for notifications. |
+
+Numbers come from the ledger; the AI provider only writes the wording (rule-based text is used when no provider is configured or it fails).
+
+## SMS scan state
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/automation/scan-complete` | The app reports a finished scan (`scanStartedAt`, counts, `trigger`). Stores the last scan time per device. |
+| GET | `/api/automation/sync-state` | `lastScanAt`, `latestMessageAt`, `pendingDrafts`, `oldestPendingDate`, … |
+
+## Angel One
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/integrations/angelone/portfolio/refresh` | Pulls holdings and prices from Angel One and stores them. Concurrent calls share one run. Returns `{syncedAt, holdings, prices, pricesError}`. |

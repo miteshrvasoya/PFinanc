@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
 import { apiClient } from '../../api/client';
+import { usePrivacy } from '../../context/PrivacyContext';
 import {
   MetalItem, Metal, Form, Summary, METALS, METAL_STYLE, PURITY_PRESETS, ITEM_TYPES, STORAGE, ACQUIRED, titleCase, inr, grams, netOf, pureOf, valueOf, makingFrom, todayYmd,
 } from './metalsShared';
@@ -33,6 +34,7 @@ const Toggle: React.FC<{ label: string; value: boolean; onChange: (v: boolean) =
 
 export const MetalFormScreen: React.FC<{ item: MetalItem | null; rates?: Summary['rates']; onCancel: () => void; onSaved: (saved?: MetalItem) => void }> = ({ item, rates, onCancel, onSaved }) => {
   const insets = useSafeAreaInsets();
+  const { hidden } = usePrivacy();
   const editing = !!item;
   const [metal, setMetal] = useState<Metal>(item?.metal ?? 'GOLD');
   const [form, setForm] = useState<Form>(item?.form ?? 'JEWELLERY');
@@ -142,7 +144,7 @@ export const MetalFormScreen: React.FC<{ item: MetalItem | null; rates?: Summary
           <View style={f.live}>
             <View style={f.liveCell}><Text style={f.liveK}>Net metal</Text><Text style={f.liveV}>{grams(net)}</Text></View>
             <View style={f.liveCell}><Text style={f.liveK}>Pure metal</Text><Text style={f.liveV}>{grams(pure)}</Text></View>
-            <View style={f.liveCell}><Text style={f.liveK}>Melt value today</Text><Text style={f.liveV}>{estValue === null ? 'Set rate' : inr(estValue)}</Text></View>
+            <View style={f.liveCell}><Text style={f.liveK}>Melt value today</Text><Text style={f.liveV}>{estValue === null ? 'Set rate' : hidden ? '₹ ••••' : inr(estValue)}</Text></View>
           </View>
         </Card>
 

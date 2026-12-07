@@ -6,10 +6,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { AutoScanSheet } from '../components/AutoScanSheet';
+import { ago } from '../utils/portfolioRefresh';
 import { apiClient } from '../api/client';
 import {
   requestSmsPermission, checkSmsPermission,
-  scanInbox, buildCandidatesPayload, syncSmsCandidates, SyncSummary
+  scanAndSync as scanAndSyncAll, getLastScanAt, SyncSummary
 } from '../api/smsService';
 
 interface SMSReviewScreenProps {
@@ -44,6 +46,9 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [smsCount, setSmsCount] = useState(0);
+  const [lastScanAt, setLastScanAt] = useState<number | null>(null);
+  const [skippedSent, setSkippedSent] = useState(0);
+  const [showAuto, setShowAuto] = useState(false);
   const [scanInfo, setScanInfo] = useState<{ scanned: number; days: number; truncated: boolean; full: boolean } | null>(null);
   const [summary, setSummary] = useState<SyncSummary | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -51,6 +56,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
   const [pickedAccount, setPickedAccount] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    getLastScanAt().then(setLastScanAt);
     initSMS();
   }, []);
 
@@ -63,7 +69,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
 
     const hasPermission = await checkSmsPermission();
     if (hasPermission) {
-      scanAndSync(false);
+      runScan(false);
     } else {
       setState('permission');
     }
@@ -72,7 +78,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
   const handleGrantPermission = async () => {
     const granted = await requestSmsPermission();
     if (granted) {
-      scanAndSync(false);
+      runScan(false);
     } else {
       Alert.alert(
         'Permission Denied',
@@ -82,28 +88,24 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
     }
   };
 
-  const scanAndSync = async (full = false) => {
+  const runScan = async (full = false) => {
     setState('scanning');
     setSyncError(null);
     try {
-      // First scan reads 90 days; later scans only what is new. "Scan older messages" reads six months.
+      // First scan reads 90 days; after that only what is new since the last successful scan. "Scan older messages" reads six months.
       const days = full ? 180 : 90;
-      const scan = await scanInbox({ daysBack: days, full });
+      const run = await scanAndSyncAll({ daysBack: days, full, trigger: 'MANUAL' });
+      const { scan, summary: result } = run;
       setSmsCount(scan.messages.length);
       setScanInfo({ scanned: scan.scanned, days: Math.round((scan.scanStartedAt - scan.windowStart) / 86_400_000), truncated: scan.truncated, full });
-
-      if (scan.messages.length > 0) {
-        setState('syncing');
-        const result = await syncSmsCandidates(buildCandidatesPayload(scan.messages), scan.scanStartedAt);
-        setSummary(result);
-        if (result.errors > 0) {
-          setSyncError(result.created === 0
-            ? (result.firstError || 'The server could not read your messages.')
-            : `${result.errors} message${result.errors === 1 ? '' : 's'} could not be sent (${result.firstError || 'server error'}). The rest were processed.`);
-        }
-      } else {
-        setSummary(null);
+      setSummary(result);
+      setSkippedSent(run.skippedAlreadySent);
+      if (result.errors > 0) {
+        setSyncError(result.created === 0
+          ? (result.firstError || 'The server could not read your messages.')
+          : `${result.errors} message${result.errors === 1 ? '' : 's'} could not be sent (${result.firstError || 'server error'}). The rest were processed.`);
       }
+      setLastScanAt(await getLastScanAt());
     } catch (err: any) {
       console.error('SMS scan error:', err);
       // Show the real reason instead of silently pretending there is nothing to review
@@ -134,7 +136,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
 
   const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
-    await scanAndSync(false);
+    await runScan(false);
     setIsRefreshing(false);
   }, []);
 
@@ -274,12 +276,21 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
             <Text style={styles.headerSubtitle}>{candidates.length} pending draft{candidates.length !== 1 ? 's' : ''}</Text>
           )}
         </View>
-        <Pressable onPress={onRefresh} style={styles.refreshBtn}>
+        <Pressable onPress={() => setShowAuto(true)} style={[styles.refreshBtn, { marginRight: 8 }]} accessibilityLabel="Automatic scan settings">
+          <MaterialIcons name="alarm" size={20} color={colors.primary} />
+        </Pressable>
+        <Pressable onPress={onRefresh} style={styles.refreshBtn} accessibilityLabel="Scan now">
           <MaterialIcons name="refresh" size={20} color={colors.primary} />
         </Pressable>
       </View>
 
       {/* Info Banner */}
+      {(state === 'loaded' || state === 'empty') && lastScanAt !== null && (
+        <View style={[styles.infoBanner, { marginBottom: 0 }]}>
+          <MaterialIcons name="history" size={16} color={colors.primaryContainer} />
+          <Text style={styles.infoBannerText}>Last scanned {ago(new Date(lastScanAt).toISOString())}. Only messages after that are read again.{skippedSent > 0 ? ` ${skippedSent} already sent earlier were skipped.` : ''}</Text>
+        </View>
+      )}
       {(state === 'loaded' || state === 'empty') && smsCount > 0 && (
         <View style={styles.infoBanner}>
           <MaterialIcons name="sms" size={16} color={colors.primaryContainer} />
@@ -320,7 +331,7 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
             <Text style={styles.primaryBtnText}>Scan Again</Text>
           </Pressable>
           {Platform.OS === 'android' && !scanInfo?.full && (
-            <Pressable onPress={() => scanAndSync(true)} style={{ marginTop: 14 }}>
+            <Pressable onPress={() => runScan(true)} style={{ marginTop: 14 }}>
               <Text style={[styles.metaText, { color: colors.primary, fontFamily: 'Inter_700Bold' }]}>Scan older messages (6 months)</Text>
             </Pressable>
           )}
@@ -471,6 +482,8 @@ export const SMSReviewScreen: React.FC<SMSReviewScreenProps> = ({ onBack }) => {
           <View style={{ height: 100 }} />
         </ScrollView>
       )}
+
+      <AutoScanSheet visible={showAuto} onClose={() => setShowAuto(false)} onScanned={() => { getLastScanAt().then(setLastScanAt); loadCandidates(); }} />
     </View>
   );
 };

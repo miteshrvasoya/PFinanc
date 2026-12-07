@@ -289,6 +289,35 @@ export class AngelOneService {
     }
   }
 
+  // ── One-tap portfolio refresh ────────────────────────────────────────────
+
+  private static refreshing = new Map<string, Promise<unknown>>();
+
+  /**
+   * What the app's Refresh button calls: pull the latest holdings from Angel One into the system, then refresh prices for
+   * everything held (Angel One first, free fallbacks behind it for mutual funds). Holdings are the part that must succeed;
+   * a prices problem is reported but does not undo the holdings. A second tap while one is running joins that run, so
+   * Angel One (2 logins/s, 1 request/s on holdings) is never hit twice.
+   */
+  static refreshPortfolio(householdId: string, userId: string) {
+    const running = this.refreshing.get(householdId);
+    if (running) return running as Promise<{ syncedAt: string; holdings: unknown; prices: unknown; pricesError: string | null }>;
+    const run = (async () => {
+      await this.assertAccess(householdId, userId);
+      const holdings = await this.syncHoldings(householdId, userId);
+      let prices: unknown = null;
+      let pricesError: string | null = null;
+      try {
+        prices = await this.syncPrices(householdId, userId);
+      } catch (err) {
+        pricesError = describeAngelOneError(err).message;
+      }
+      return { syncedAt: new Date().toISOString(), holdings, prices, pricesError };
+    })().finally(() => this.refreshing.delete(householdId));
+    this.refreshing.set(householdId, run);
+    return run;
+  }
+
   /** Live quotes for any NSE/BSE symbol (owned or not). Mutual funds are not covered by SmartAPI. */
   static async getQuotes(householdId: string, userId: string, symbols: string[], exchange: 'NSE' | 'BSE' = 'NSE') {
     await this.assertAccess(householdId, userId);

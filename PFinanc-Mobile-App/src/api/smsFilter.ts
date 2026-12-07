@@ -51,3 +51,23 @@ export function scanStart(now: number, daysBack: number, lastScanAt: number | nu
   if (full || lastScanAt === null || !Number.isFinite(lastScanAt) || lastScanAt > now) return floor;
   return Math.max(floor, lastScanAt - OVERLAP_DAYS * DAY_MS);
 }
+
+/** Message fingerprints already sent, so an overlapping rescan uploads nothing twice. Newest kept. */
+export const MAX_SENT_HASHES = 3000;
+export function mergeHashes(existing: string[], added: string[], max: number = MAX_SENT_HASHES): string[] {
+  const seen = new Set(existing);
+  const out = [...existing];
+  for (const h of added) if (!seen.has(h)) { seen.add(h); out.push(h); }
+  return out.length > max ? out.slice(out.length - max) : out;
+}
+export function splitUnsent<T extends { messageHash: string }>(items: T[], sent: ReadonlySet<string>): { fresh: T[]; skipped: number } {
+  const fresh = items.filter((c) => !sent.has(c.messageHash));
+  return { fresh, skipped: items.length - fresh.length };
+}
+
+/** This phone's own record of the last scan wins; a new install falls back to what the server recorded. */
+export function lastScanFor(local: number | null, server: { lastScanStartedAt?: string | null; lastScanAt?: string | null } | null): number | null {
+  if (local !== null) return local;
+  const t = Date.parse(String(server?.lastScanStartedAt ?? server?.lastScanAt ?? ''));
+  return Number.isFinite(t) ? t : null;
+}

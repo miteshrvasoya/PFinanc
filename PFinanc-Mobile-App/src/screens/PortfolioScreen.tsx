@@ -6,6 +6,9 @@ import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { PriceChart } from '../components/PriceChart';
+import { usePrivacy } from '../context/PrivacyContext';
+import { PrivacyEye } from '../components/PrivacyEye';
+import { ago, describeRefresh, planRefresh, BrokerStatus } from '../utils/portfolioRefresh';
 
 type SortKey = 'value' | 'gain' | 'name';
 
@@ -16,7 +19,7 @@ interface PortfolioProps {
 export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const [isPrivacyMasked, setIsPrivacyMasked] = useState(false);
+  const { hidden: isPrivacyMasked } = usePrivacy();
   const [assetFilter, setAssetFilter] = useState('All');
   const [sortKey, setSortKey] = useState<SortKey>('value');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -27,7 +30,19 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
   const [summaryData, setSummaryData] = useState<any>(null);
   const [holdings, setHoldings] = useState<any[]>([]);
 
-  const togglePrivacy = () => setIsPrivacyMasked(!isPrivacyMasked);
+  // Angel One: the refresh button pulls the latest holdings and prices into PFinanc, or explains how to connect.
+  const [broker, setBroker] = useState<(BrokerStatus & { lastAt?: string | null; lastOk?: boolean }) | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNote, setSyncNote] = useState<{ kind: 'ok' | 'error' | 'setup'; text: string } | null>(null);
+
+  const loadBroker = useCallback(async () => {
+    try {
+      const res = await apiClient.get('/api/integrations/angelone/status');
+      const d = res?.data;
+      setBroker({ configured: d?.configured, available: d?.available, reason: d?.reason, lastAt: d?.lastSync?.holdings?.at ?? null, lastOk: d?.lastSync?.holdings?.status === 'OK' });
+      return d;
+    } catch { return null; }
+  }, []);
 
   const formatCurrency = (val: number) => `₹${Math.abs(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
   const formatPrice = (val: number) => `₹${(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -56,7 +71,32 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
     }
   }, []);
 
-  useEffect(() => { fetchPortfolioData(); }, [fetchPortfolioData]);
+  useEffect(() => { fetchPortfolioData(); loadBroker(); }, [fetchPortfolioData, loadBroker]);
+
+  const refreshFromBroker = useCallback(async () => {
+    if (syncing) return;
+    setSyncing(true);
+    setSyncNote(null);
+    try {
+      const status = await loadBroker();
+      if (status === null) throw new Error('Could not reach the server. Check your connection and try again.');
+      const plan = planRefresh(status);
+      if (plan.action === 'setup') {
+        setSyncNote({ kind: 'setup', text: plan.reason });
+        onNavigate && onNavigate('angelone'); // the instructions page
+        return;
+      }
+      const res = await apiClient.post('/api/integrations/angelone/portfolio/refresh', {});
+      const d = describeRefresh(res?.data || {});
+      setSyncNote({ kind: d.ok ? 'ok' : 'error', text: d.text });
+      await Promise.all([fetchPortfolioData(true), loadBroker()]);
+    } catch (e: any) {
+      setSyncNote({ kind: 'error', text: e?.message || 'Could not refresh from Angel One.' });
+      await fetchPortfolioData(true); // still show whatever is stored
+    } finally {
+      setSyncing(false);
+    }
+  }, [syncing, loadBroker, fetchPortfolioData, onNavigate]);
 
   const totalValue = summaryData?.summary?.totalCurrentValue || 0;
   const totalInvested = summaryData?.summary?.totalInvested || 0;
@@ -121,15 +161,13 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
           </View>
         </View>
         <View style={styles.headerRight}>
-          <Pressable style={styles.iconButton} onPress={() => onNavigate && onNavigate('angelone')} accessibilityLabel="Angel One sync">
-            <MaterialIcons name="sync" size={20} color={colors.onSurfaceVariant} />
+          <Pressable style={styles.iconButton} onPress={refreshFromBroker} disabled={syncing} accessibilityLabel="Refresh portfolio from Angel One">
+            {syncing ? <ActivityIndicator size="small" color={colors.primary} /> : <MaterialIcons name="sync" size={20} color={colors.onSurfaceVariant} />}
           </Pressable>
           <Pressable style={styles.iconButton} onPress={() => onNavigate && onNavigate('insights')}>
             <MaterialIcons name="insights" size={20} color={colors.onSurfaceVariant} />
           </Pressable>
-          <Pressable style={styles.iconButton} onPress={togglePrivacy}>
-            <MaterialIcons name={isPrivacyMasked ? 'visibility-off' : 'visibility'} size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
+          <PrivacyEye style={styles.iconButton} size={20} color={colors.onSurfaceVariant} />
         </View>
       </View>
 
@@ -141,8 +179,27 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchPortfolioData(true)} tintColor={colors.primary} />}
+          refreshControl={<RefreshControl refreshing={refreshing || syncing} onRefresh={refreshFromBroker} tintColor={colors.primary} />}
         >
+          {/* Where the data comes from, and how fresh it is */}
+          <Pressable style={styles.sourceRow} onPress={() => onNavigate && onNavigate('angelone')} accessibilityLabel="Angel One connection">
+            <MaterialIcons name={broker?.available ? 'cloud-done' : 'cloud-off'} size={16} color={broker?.available ? colors.primary : colors.outline} />
+            <Text style={styles.sourceText} numberOfLines={2}>
+              {!broker ? 'Checking Angel One…'
+                : broker.available ? `Angel One · ${broker.lastAt ? `updated ${ago(broker.lastAt)}${broker.lastOk === false ? ' (last try failed)' : ''}` : 'not synced yet. Tap refresh.'}`
+                : 'Angel One is not connected. Tap to see how.'}
+            </Text>
+            <MaterialIcons name="chevron-right" size={16} color={colors.outline} />
+          </Pressable>
+          {syncNote && (
+            <Pressable
+              style={[styles.noteBanner, syncNote.kind === 'error' ? { backgroundColor: colors.errorContainer } : syncNote.kind === 'setup' ? { backgroundColor: colors.secondaryFixed } : { backgroundColor: colors.primaryFixed }]}
+              onPress={() => setSyncNote(null)}
+            >
+              <MaterialIcons name={syncNote.kind === 'error' ? 'error-outline' : syncNote.kind === 'setup' ? 'info-outline' : 'check-circle'} size={18} color={syncNote.kind === 'error' ? colors.onErrorContainer : colors.onPrimaryFixed} />
+              <Text style={[styles.noteText, { color: syncNote.kind === 'error' ? colors.onErrorContainer : colors.onPrimaryFixed }]}>{syncNote.text}</Text>
+            </Pressable>
+          )}
           {error && (
             <Pressable style={styles.errorBanner} onPress={() => fetchPortfolioData()}>
               <MaterialIcons name="error-outline" size={18} color={colors.onErrorContainer} />
@@ -392,6 +449,10 @@ const styles = StyleSheet.create({
   errorBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: colors.errorContainer },
   errorText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 12, color: colors.onErrorContainer },
   errorRetry: { fontFamily: 'Inter_700Bold', fontSize: 12, color: colors.onErrorContainer },
+  sourceRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginBottom: 10, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.surfaceContainerLow },
+  sourceText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 12, color: colors.onSurfaceVariant },
+  noteBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginHorizontal: 20, marginBottom: 12, padding: 12, borderRadius: 12 },
+  noteText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 12.5, lineHeight: 18 },
   actionsRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginBottom: 20 },
   actionTile: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 12, borderRadius: 14, backgroundColor: colors.surfaceContainerLowest, borderWidth: 1, borderColor: colors.outlineVariant },
   actionTileText: { fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.onSurface },

@@ -3,9 +3,11 @@ import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { usePrivacy } from '../context/PrivacyContext';
 import { comingSoon } from '../utils/notify';
 
 export const StatementImportScreen: React.FC<{ onBack?: () => void; onNavigate?: (screen: string, params?: { filter?: string }) => void }> = ({ onBack, onNavigate }) => {
+  const { hidden: hideBal } = usePrivacy();
   const go = (screen: string, params?: { filter?: string }) => onNavigate && onNavigate(screen, params);
   const insets = useSafeAreaInsets();
   const [activeFilter, setActiveFilter] = useState('All (48)');
@@ -69,7 +71,7 @@ export const StatementImportScreen: React.FC<{ onBack?: () => void; onNavigate?:
               </View>
               <View>
                 <Text style={styles.accountTitle}>HDFC Bank — Salary Account</Text>
-                <Text style={styles.accountSubtitle}>•• 4821 • <Text style={styles.accountBalance}>₹82,450 balance</Text></Text>
+                <Text style={styles.accountSubtitle}>•• 4821 • <Text style={styles.accountBalance}>{hideBal ? '₹ ••••' : '₹82,450'} balance</Text></Text>
               </View>
             </View>
             <Pressable style={styles.changeBtn} onPress={() => comingSoon('Unfold more')}>

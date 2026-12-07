@@ -33,7 +33,6 @@ const dayLabel = (iso: string) => {
 
 export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({ onNavigate, initialFilter, onAddEntry, refreshKey }) => {
   const insets = useSafeAreaInsets();
-  const [hidden, setHidden] = useState(false);
   const [activeFilter, setActiveFilter] = useState(initialFilter?.value ?? 'All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTxn, setSelectedTxn] = useState<any>(null);
@@ -107,16 +106,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({ onNaviga
 
   const totalIn = filtered.filter(t => t.transaction_type === 'INCOME').reduce((s, t) => s + Number(t.amount || 0), 0);
   const totalOut = filtered.filter(t => t.transaction_type === 'EXPENSE').reduce((s, t) => s + Number(t.amount || 0), 0);
-  const fmt = (v: number) => (hidden ? '••••' : `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`);
+  // Transaction totals are money that moved, so they are always shown (only balances follow the privacy setting).
+  const fmt = (v: number) => `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <Text style={styles.title}>Activity</Text>
         <View style={styles.headerRight}>
-          <Pressable style={styles.iconBtn} onPress={() => setHidden(v => !v)} accessibilityLabel="Hide or show amounts">
-            <MaterialIcons name={hidden ? 'visibility-off' : 'visibility'} size={22} color={colors.primary} />
-          </Pressable>
           <Pressable style={styles.addBtn} onPress={() => onAddEntry && onAddEntry('expense')}>
             <MaterialIcons name="add" size={20} color={colors.onPrimary} />
             <Text style={styles.addBtnText}>Add</Text>
@@ -222,7 +219,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({ onNaviga
                       onPress={() => setSelectedTxn({
                         id: txn.id,
                         merchant: txn.merchant_name || txn.description,
-                        amount: (hidden ? '••••' : `${out ? '-' : '+'}₹${txn.amount}`),
+                        amount: `${out ? '-' : '+'}₹${txn.amount}`,
                         date: new Date(txn.transaction_date).toLocaleString(),
                         category: txn.category?.name || 'Uncategorized',
                         account: txn.account?.name || 'Account',
@@ -240,7 +237,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({ onNaviga
                         <Text style={styles.txnSub} numberOfLines={1}>{txn.category?.name || 'Other'}{txn.account?.name ? ` · ${txn.account.name}` : ''}</Text>
                       </View>
                       <Text style={[styles.txnAmount, { color: out ? colors.onSurface : colors.primaryContainer }]}>
-                        {hidden ? '••••' : `${sign}₹${Number(txn.amount || 0).toLocaleString('en-IN')}`}
+                        {`${sign}₹${Number(txn.amount || 0).toLocaleString('en-IN')}`}
                       </Text>
                     </Pressable>
                     {i < g.items.length - 1 && <View style={styles.divider} />}

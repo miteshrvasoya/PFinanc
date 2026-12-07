@@ -6,6 +6,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../theme/colors';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
+import { usePrivacy } from '../context/PrivacyContext';
+import { PrivacyEye } from '../components/PrivacyEye';
 import { getMaterialIcon } from '../utils/iconMapper';
 
 type AddType = 'expense' | 'income' | 'transfer';
@@ -35,7 +37,8 @@ export const HomeScreen: React.FC<HomeProps> = ({ onNavigate, onAddEntry, refres
   const { user } = useAuth();
   const go = (screen: string, params?: { filter?: string }) => onNavigate && onNavigate(screen, params);
 
-  const [hidden, setHidden] = useState(false);
+  // Balances and portfolio values follow the privacy setting; money that moved (transactions, monthly in/out) is always shown.
+  const { hidden, money: bal } = usePrivacy();
   const [scope, setScope] = useState<'Household' | 'Personal'>('Household');
   const [scopeOpen, setScopeOpen] = useState(false);
   const [data, setData] = useState<any>(null);
@@ -60,7 +63,7 @@ export const HomeScreen: React.FC<HomeProps> = ({ onNavigate, onAddEntry, refres
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
-  const money = (v: number) => (hidden ? '₹ ••••' : `₹${Math.abs(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`);
+  const money = (v: number) => `₹${Math.abs(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
   const income = data?.thisMonth?.income || 0;
   const spent = data?.thisMonth?.expenses || 0;
@@ -98,9 +101,7 @@ export const HomeScreen: React.FC<HomeProps> = ({ onNavigate, onAddEntry, refres
           )}
         </View>
         <View style={styles.headerActions}>
-          <Pressable style={styles.iconBtn} onPress={() => setHidden(v => !v)} accessibilityLabel="Hide or show amounts">
-            <MaterialIcons name={hidden ? 'visibility-off' : 'visibility'} size={22} color={colors.primary} />
-          </Pressable>
+          <PrivacyEye style={styles.iconBtn} />
           <Pressable style={styles.iconBtn} onPress={() => go('notifications')} accessibilityLabel="Notifications">
             <MaterialIcons name="notifications-none" size={24} color={colors.primary} />
           </Pressable>
@@ -193,7 +194,7 @@ export const HomeScreen: React.FC<HomeProps> = ({ onNavigate, onAddEntry, refres
             <Pressable key={acc.id} style={styles.account} onPress={() => go('accounts')}>
               <MaterialIcons name="account-balance-wallet" size={20} color={colors.primary} />
               <Text style={styles.accountName} numberOfLines={1}>{acc.name}</Text>
-              <Text style={styles.accountBalance}>{money(acc.current_balance)}</Text>
+              <Text style={styles.accountBalance}>{bal(acc.current_balance, { abs: true })}</Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -221,7 +222,7 @@ export const HomeScreen: React.FC<HomeProps> = ({ onNavigate, onAddEntry, refres
                     <Text style={styles.txnSub}>{t.category_name || 'Other'} · {friendlyDate(t.transaction_date)}</Text>
                   </View>
                   <Text style={[styles.txnAmount, { color: out ? colors.onSurface : colors.primaryContainer }]}>
-                    {hidden ? '••••' : `${out ? '-' : '+'}₹${Number(t.amount || 0).toLocaleString('en-IN')}`}
+                    {`${out ? '-' : '+'}₹${Number(t.amount || 0).toLocaleString('en-IN')}`}
                   </Text>
                 </Pressable>
                 {i < recent.length - 1 && <View style={styles.divider} />}
@@ -237,7 +238,17 @@ export const HomeScreen: React.FC<HomeProps> = ({ onNavigate, onAddEntry, refres
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.deepTitle}>Investments</Text>
-            <Text style={styles.deepSub}>{loading ? ' ' : `Worth ${money(invested)}`} · see profit & loss</Text>
+            <Text style={styles.deepSub}>{loading ? ' ' : `Worth ${bal(invested, { abs: true })}`} · see profit & loss</Text>
+          </View>
+          <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
+        </Pressable>
+        <Pressable style={styles.deepRow} onPress={() => go('reports')} accessibilityLabel="Weekly and monthly spending reports">
+          <View style={[styles.deepIcon, { backgroundColor: colors.secondaryFixed }]}>
+            <MaterialIcons name="summarize" size={22} color={colors.onSecondaryFixedVariant} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.deepTitle}>Weekly & monthly report</Text>
+            <Text style={styles.deepSub}>How you spent, with AI insights</Text>
           </View>
           <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
         </Pressable>

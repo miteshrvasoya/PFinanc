@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
+import { usePrivacy } from '../context/PrivacyContext';
+import { PrivacyEye } from '../components/PrivacyEye';
 
 interface Status {
   configured: boolean;
@@ -29,6 +31,7 @@ const inr2 = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDig
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'never');
 
 export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const { money: bal, hidden } = usePrivacy();
   const insets = useSafeAreaInsets();
   const [status, setStatus] = useState<Status | null>(null);
   const [loading, setLoading] = useState(true);
@@ -103,7 +106,7 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
       <View style={styles.header}>
         <Pressable onPress={onBack} style={styles.headerBtn} hitSlop={8}><MaterialIcons name="arrow-back" size={22} color={colors.primary} /></Pressable>
         <Text style={styles.headerTitle}>Angel One</Text>
-        <View style={styles.headerBtn} />
+        <PrivacyEye style={styles.headerBtn} size={20} />
       </View>
 
       {loading ? (
@@ -180,9 +183,9 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
                 ) : (
                   <>
                     <View style={styles.totals}>
-                      <View><Text style={styles.help}>Invested</Text><Text style={styles.tv}>{inr(preview.totals.invested)}</Text></View>
-                      <View><Text style={styles.help}>Value</Text><Text style={styles.tv}>{inr(preview.totals.currentValue)}</Text></View>
-                      <View><Text style={styles.help}>P&L</Text><Text style={[styles.tv, { color: preview.totals.pnl >= 0 ? colors.primaryContainer : colors.error }]}>{preview.totals.pnl >= 0 ? '+' : '-'}{inr(Math.abs(preview.totals.pnl))}</Text></View>
+                      <View><Text style={styles.help}>Invested</Text><Text style={styles.tv}>{hidden ? bal(0) : inr(preview.totals.invested)}</Text></View>
+                      <View><Text style={styles.help}>Value</Text><Text style={styles.tv}>{hidden ? bal(0) : inr(preview.totals.currentValue)}</Text></View>
+                      <View><Text style={styles.help}>P&L</Text><Text style={[styles.tv, { color: preview.totals.pnl >= 0 ? colors.primaryContainer : colors.error }]}>{hidden ? bal(0) : `${preview.totals.pnl >= 0 ? '+' : '-'}${inr(Math.abs(preview.totals.pnl))}`}</Text></View>
                     </View>
                     {preview.holdings.map((h) => (
                       <View key={h.isin} style={styles.hRow}>
@@ -191,8 +194,8 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
                           <Text style={styles.help}>{h.quantity} × {inr2(h.ltp)} (avg {inr2(h.averagePrice)})</Text>
                         </View>
                         <View style={{ alignItems: 'flex-end' }}>
-                          <Text style={styles.hName}>{inr(h.currentValue)}</Text>
-                          <Text style={[styles.help, { color: h.pnl >= 0 ? colors.primaryContainer : colors.error, fontFamily: 'Inter_700Bold' }]}>{h.pnl >= 0 ? '+' : '-'}{inr(Math.abs(h.pnl))} ({h.pnlPct}%)</Text>
+                          <Text style={styles.hName}>{hidden ? bal(0) : inr(h.currentValue)}</Text>
+                          <Text style={[styles.help, { color: h.pnl >= 0 ? colors.primaryContainer : colors.error, fontFamily: 'Inter_700Bold' }]}>{hidden ? bal(0) : `${h.pnl >= 0 ? '+' : '-'}${inr(Math.abs(h.pnl))} (${h.pnlPct}%)`}</Text>
                         </View>
                       </View>
                     ))}

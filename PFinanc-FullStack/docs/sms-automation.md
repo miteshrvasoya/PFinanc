@@ -59,3 +59,11 @@ expense/income/fee/refund/withdrawal, and none of the flags above (investment, c
 `POST /api/automation/candidates/sync` (header `x-device-id`, body `{ candidates: [{ messageHash, sender, body, receivedAt }] }`,
 at most 200 per request; each message is validated separately). `GET /api/automation/candidates`,
 `POST /api/automation/candidates/:id/approve`, `POST /api/automation/candidates/:id/reject`.
+
+## Last sync and background scanning
+
+- The app remembers the last scan time and only reads messages received after it (with a small overlap; already-sent messages are skipped by hash). The time is also saved on the server (`/api/automation/scan-complete`).
+- **Automatic scan** (SMS Review → alarm icon): off, every N hours, or nightly. Runs through Android WorkManager (minimum 15 min), so Android decides the exact moment. Between 22:00 and 07:00 notifications wait until 08:00.
+- A notification lists the pending drafts to approve; tapping opens the review screen. Weekly/monthly report notifications come from the same background run.
+- **Not supported:** scanning the instant a message arrives. That needs a native SMS receiver, which Expo does not provide.
+- Run `npm run migrate` (migration 024) before using these endpoints.

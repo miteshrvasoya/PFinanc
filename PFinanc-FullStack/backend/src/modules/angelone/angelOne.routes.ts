@@ -26,6 +26,7 @@ angelOneRouter.get('/status', wrap((req) => AngelOneService.getStatus(getHouseho
 angelOneRouter.post('/test', wrap((req) => AngelOneService.testConnection(getHouseholdId(req), req.user!.id)));
 angelOneRouter.get('/holdings', wrap((req) => AngelOneService.previewHoldings(getHouseholdId(req), req.user!.id)));
 angelOneRouter.post('/holdings/sync', wrap((req) => AngelOneService.syncHoldings(getHouseholdId(req), req.user!.id)));
+angelOneRouter.post('/portfolio/refresh', wrap((req) => AngelOneService.refreshPortfolio(getHouseholdId(req), req.user!.id)));
 angelOneRouter.post('/prices/sync', wrap((req) => AngelOneService.syncPrices(getHouseholdId(req), req.user!.id)));
 angelOneRouter.get('/quotes', wrap((req) =>
   AngelOneService.getQuotes(getHouseholdId(req), req.user!.id, String(req.query.symbols || '').split(','), req.query.exchange === 'BSE' ? 'BSE' : 'NSE')
