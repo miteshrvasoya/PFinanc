@@ -1,64 +1,55 @@
 import { Request, Response } from 'express';
+import { getHouseholdId } from '../../utils/request.js';
 import { AutomationService } from './automation.service.js';
 
+const MAX_BATCH = 200;
+
+/** Errors keep the `{ error }` shape the mobile app already reads, plus a machine code. */
+function fail(res: Response, err: any) {
+  const status = err?.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+  res.status(status).json({ error: err?.message || 'Something went wrong', code: err?.code });
+}
+
 export class AutomationController {
-  
+
   static async syncCandidates(req: Request, res: Response) {
     try {
-      const { candidates } = req.body;
-      const deviceId = req.headers['x-device-id'] as string;
-      // @ts-ignore
-      const userId = req.user.userId;
-      // @ts-ignore
-      const householdId = req.user.householdId;
+      const deviceId = String(req.headers['x-device-id'] || '').trim();
+      if (!deviceId || deviceId.length > 200) return res.status(400).json({ error: 'Device ID required', code: 'DEVICE_ID_REQUIRED' });
+      const { candidates } = req.body || {};
+      if (!Array.isArray(candidates)) return res.status(400).json({ error: 'candidates must be an array', code: 'INVALID_BODY' });
+      if (candidates.length > MAX_BATCH) return res.status(400).json({ error: `Send at most ${MAX_BATCH} messages per request`, code: 'BATCH_TOO_LARGE' });
 
-      if (!deviceId) {
-        return res.status(400).json({ error: 'Device ID required' });
-      }
-
-      const results = await AutomationService.syncCandidates(householdId, userId, deviceId, candidates);
+      const results = await AutomationService.syncCandidates(getHouseholdId(req), req.user!.id, deviceId, candidates);
       res.json(results);
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      fail(res, err);
     }
   }
 
   static async getCandidates(req: Request, res: Response) {
     try {
-      // @ts-ignore
-      const householdId = req.user.householdId;
-      const candidates = await AutomationService.getCandidates(householdId);
-      res.json(candidates);
+      res.json(await AutomationService.getCandidates(getHouseholdId(req)));
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      fail(res, err);
     }
   }
 
   static async approveCandidate(req: Request, res: Response) {
     try {
-      const { id } = req.params;
-      // @ts-ignore
-      const userId = req.user.userId;
-      // @ts-ignore
-      const householdId = req.user.householdId;
-      
-      const transaction = await AutomationService.approveCandidate(id as string, householdId, userId, req.body);
+      const transaction = await AutomationService.approveCandidate(String(req.params.id), getHouseholdId(req), req.user!.id, req.body);
       res.json({ success: true, transaction });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      fail(res, err);
     }
   }
 
   static async rejectCandidate(req: Request, res: Response) {
     try {
-      const { id } = req.params;
-      // @ts-ignore
-      const householdId = req.user.householdId;
-      
-      await AutomationService.rejectCandidate(id as string, householdId);
+      await AutomationService.rejectCandidate(String(req.params.id), getHouseholdId(req));
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      fail(res, err);
     }
   }
 }
