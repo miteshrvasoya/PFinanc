@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { usePrivacy } from '../context/PrivacyContext';
+import { PrivacyEye } from '../components/PrivacyEye';
 import { comingSoon } from '../utils/notify';
 
 export const FamilyMemberScreen: React.FC<{ onBack?: () => void; onNavigate?: (screen: string, params?: { filter?: string }) => void }> = ({ onBack, onNavigate }) => {
@@ -90,7 +91,7 @@ export const FamilyMemberScreen: React.FC<{ onBack?: () => void; onNavigate?: (s
           <View style={styles.gridContainer}>
             <View style={styles.gridItem}>
               <View style={styles.gridItemHeader}>
-                <Text style={styles.gridItemTitle}>Shared Pool Balance</Text>
+                <Text style={styles.gridItemTitle}>Shared Pool Balance</Text><PrivacyEye size={18} />
                 <View style={styles.gridItemIconPrimary}>
                   <MaterialIcons name="account-balance" size={18} color={colors.primary} />
                 </View>

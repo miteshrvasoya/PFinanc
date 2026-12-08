@@ -6,8 +6,6 @@ import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { PriceChart } from '../components/PriceChart';
-import { usePrivacy } from '../context/PrivacyContext';
-import { PrivacyEye } from '../components/PrivacyEye';
 import { ago, describeRefresh, planRefresh, BrokerStatus } from '../utils/portfolioRefresh';
 
 type SortKey = 'value' | 'gain' | 'name';
@@ -19,7 +17,7 @@ interface PortfolioProps {
 export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const { hidden: isPrivacyMasked } = usePrivacy();
+  const isPrivacyMasked = false; // portfolio values are always shown; only bank balances are hidden
   const [assetFilter, setAssetFilter] = useState('All');
   const [sortKey, setSortKey] = useState<SortKey>('value');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -167,7 +165,6 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
           <Pressable style={styles.iconButton} onPress={() => onNavigate && onNavigate('insights')}>
             <MaterialIcons name="insights" size={20} color={colors.onSurfaceVariant} />
           </Pressable>
-          <PrivacyEye style={styles.iconButton} size={20} color={colors.onSurfaceVariant} />
         </View>
       </View>
 
@@ -187,7 +184,7 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
             <Text style={styles.sourceText} numberOfLines={2}>
               {!broker ? 'Checking Angel One…'
                 : broker.available ? `Angel One · ${broker.lastAt ? `updated ${ago(broker.lastAt)}${broker.lastOk === false ? ' (last try failed)' : ''}` : 'not synced yet. Tap refresh.'}`
-                : 'Angel One is not connected. Tap to see how.'}
+                : (broker.reason || 'Angel One is not connected. Tap to see how.')}
             </Text>
             <MaterialIcons name="chevron-right" size={16} color={colors.outline} />
           </Pressable>

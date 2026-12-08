@@ -7,7 +7,6 @@ import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { SignalChart } from '../components/SignalChart';
 import { useBackInterceptor } from '../navigation/useBackInterceptor';
-import { usePrivacy } from '../context/PrivacyContext';
 import { MASKED_MONEY } from '../utils/money';
 
 const DISCLAIMER = 'Educational/technical signals only. Not investment advice. Do your own research.';
@@ -29,7 +28,7 @@ const Disclaimer = () => (
     <Text style={s.disclaimerText}><Text style={{ fontFamily: 'Inter_700Bold' }}>{DISCLAIMER}</Text> Signals come from fixed rules on past prices and can be wrong. Nothing here places orders.</Text>
   </View>
 );
-const Levels: React.FC<{ l: any; size?: any }> = ({ l, size }) => { const { hidden } = usePrivacy(); return !l ? null : (
+const Levels: React.FC<{ l: any; size?: any }> = ({ l, size }) => { const hidden = false; return !l ? null : (
   <View style={{ gap: 6 }}>
     <View style={s.grid}>
       {[['Entry zone', `${inr(l.entryLow)} – ${inr(l.entryHigh)}`], ['Stop', inr(l.stop)], ['Target 1', inr(l.target1)], ['Target 2', inr(l.target2)], ['Risk : reward', l.riskReward ? `1 : ${l.riskReward}` : '–']].map(([k, v]) => (
@@ -211,7 +210,7 @@ const HistoryTab: React.FC<{ onOpenBacktest: (b: any) => void }> = ({ onOpenBack
 
 export const SignalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const insets = useSafeAreaInsets();
-  const { hidden } = usePrivacy();
+  const hidden = false; // portfolio values are always shown
   const [tab, setTab] = useState<Tab>('top');
   const [status, setStatus] = useState<any>(null);
   const [top, setTop] = useState<any>(null);

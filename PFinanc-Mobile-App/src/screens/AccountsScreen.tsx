@@ -296,7 +296,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({ onBack }) => {
           {/* Summary Banner */}
           <View style={styles.summaryBanner}>
             <View>
-              <Text style={styles.summaryLabel}>TOTAL NET BALANCE</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Text style={styles.summaryLabel}>TOTAL NET BALANCE</Text><PrivacyEye size={18} color={colors.onPrimary} /></View>
               <Text style={styles.summaryValue}>
                 {isPrivacyMasked ? '₹••••••' : `₹${Math.abs(totalBalance).toLocaleString('en-IN')}`}
               </Text>

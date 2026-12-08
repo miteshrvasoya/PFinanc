@@ -4,8 +4,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
-import { usePrivacy } from '../context/PrivacyContext';
-import { PrivacyEye } from '../components/PrivacyEye';
 
 interface Status {
   configured: boolean;
@@ -31,7 +29,7 @@ const inr2 = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDig
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'never');
 
 export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
-  const { money: bal, hidden } = usePrivacy();
+  const hidden = false; const bal = (n: number) => inr(n); // portfolio values are always shown
   const insets = useSafeAreaInsets();
   const [status, setStatus] = useState<Status | null>(null);
   const [loading, setLoading] = useState(true);
@@ -106,7 +104,6 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
       <View style={styles.header}>
         <Pressable onPress={onBack} style={styles.headerBtn} hitSlop={8}><MaterialIcons name="arrow-back" size={22} color={colors.primary} /></Pressable>
         <Text style={styles.headerTitle}>Angel One</Text>
-        <PrivacyEye style={styles.headerBtn} size={20} />
       </View>
 
       {loading ? (

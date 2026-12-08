@@ -9,7 +9,6 @@ import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { AIChatPanel } from '../components/AIChatPanel';
 import { useBackInterceptor } from '../navigation/useBackInterceptor';
-import { usePrivacy } from '../context/PrivacyContext';
 
 type Provider = 'OPENROUTER' | 'OPENAI' | 'GEMINI' | 'ANTHROPIC';
 
@@ -58,7 +57,7 @@ const scoreColor = (s: number) => (s >= 75 ? colors.primaryContainer : s >= 50 ?
 export const AIAdvisorScreen: React.FC<Props> = ({ onBack, onNavigate }) => {
   const insets = useSafeAreaInsets();
   // AI-written text and suggested amounts can quote portfolio figures, so they follow the privacy setting.
-  const { hidden, text: mask } = usePrivacy();
+  const hidden = false; const mask = (t: string) => t; // only bank balances are hidden
   const rupees = (v?: number) => (hidden ? '₹ ••••' : `₹${Math.round(v || 0).toLocaleString('en-IN')}`);
   const [view, setView] = useState<'report' | 'settings'>('report');
   // Android back leaves the settings pane for the report before leaving the screen.

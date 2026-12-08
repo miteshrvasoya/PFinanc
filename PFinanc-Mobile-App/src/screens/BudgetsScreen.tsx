@@ -3,11 +3,10 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Switch } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
-import { usePrivacy } from '../context/PrivacyContext';
 import { comingSoon } from '../utils/notify';
 
 export const BudgetsScreen: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
-  const { hidden: hideBal } = usePrivacy();
+  const hideBal = false;
   const insets = useSafeAreaInsets();
   const [rule1, setRule1] = useState(true);
   const [rule2, setRule2] = useState(true);

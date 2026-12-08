@@ -202,18 +202,18 @@ export const SecurityScreen: React.FC<{ onBack?: () => void }> = ({ onBack }) =>
 
         {/* Balances: the setting behind the eye icon */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Balances & Portfolio Values</Text>
+          <Text style={styles.sectionTitle}>Hide Bank Balances</Text>
           <View style={styles.cardList}>
             <View style={[styles.cardListItem, { borderBottomWidth: 0 }]}>
               <View style={styles.itemLeft}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <View style={styles.titleWithIcon}>
                     <MaterialIcons name="visibility-off" size={18} color={colors.primary} />
-                    <Text style={styles.itemTitle}>Hide balances and portfolio values</Text>
+                    <Text style={styles.itemTitle}>Hide bank balances</Text>
                   </View>
                   <Text style={styles.itemDesc}>
-                    Account balances, net worth, portfolio and gold values show as ₹ •••• until you scan your fingerprint (or screen lock) with the eye icon.
-                    Transactions and spending are always shown. Turning this off needs a scan. {hideBalances ? (hidden ? 'Balances are hidden now.' : 'Balances are showing for the next 2 minutes.') : 'Balances are always showing.'}
+                    Bank account balances and net worth show as ₹ •••• until you scan your fingerprint (or screen lock) with the eye icon.
+                    Transactions, spending, portfolio and gold values are always shown. Turning this off needs a scan. {hideBalances ? (hidden ? 'Balances are hidden now.' : 'Balances are showing for the next 2 minutes.') : 'Balances are always showing.'}
                   </Text>
                 </View>
               </View>

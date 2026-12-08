@@ -123,7 +123,7 @@ export const HomeScreen: React.FC<HomeProps> = ({ onNavigate, onAddEntry, refres
         {/* 1. Total money */}
         <Pressable onPress={() => go('insights')}>
           <LinearGradient colors={[colors.primaryContainer, '#04150f']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-            <Text style={styles.heroLabel}>Your total money</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={styles.heroLabel}>Your total money</Text><PrivacyEye color={colors.onPrimary} size={22} /></View>
             {loading ? <ActivityIndicator color={colors.onPrimary} style={{ alignSelf: 'flex-start', marginTop: 12 }} /> : (
               <Text style={styles.heroValue}>{hidden ? '₹ ••••••' : `${totalMoney < 0 ? '-' : ''}₹${Math.abs(totalMoney).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}</Text>
             )}
@@ -238,7 +238,7 @@ export const HomeScreen: React.FC<HomeProps> = ({ onNavigate, onAddEntry, refres
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.deepTitle}>Investments</Text>
-            <Text style={styles.deepSub}>{loading ? ' ' : `Worth ${bal(invested, { abs: true })}`} · see profit & loss</Text>
+            <Text style={styles.deepSub}>{loading ? ' ' : `Worth ₹${Math.abs(invested || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`} · see profit & loss</Text>
           </View>
           <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
         </Pressable>

@@ -81,7 +81,7 @@ export class AngelOneService {
         ...base,
         reason: !configured
           ? 'Not configured. Add the Angel One credentials to the backend .env and restart.'
-          : !allowed ? 'The Angel One connection on this server belongs to a different household.'
+          : !allowed ? `The Angel One credentials are set on the server, but they are tied to a different household than the one you are using. Set ANGELONE_HOUSEHOLD_ID=${householdId} in the backend .env and restart.`
           : 'Only a household owner or admin can use the Angel One connection.',
       };
     }

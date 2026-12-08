@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { usePrivacy } from '../context/PrivacyContext';
+import { PrivacyEye } from '../components/PrivacyEye';
 import { comingSoon } from '../utils/notify';
 
 export const StatementImportScreen: React.FC<{ onBack?: () => void; onNavigate?: (screen: string, params?: { filter?: string }) => void }> = ({ onBack, onNavigate }) => {
@@ -70,7 +71,7 @@ export const StatementImportScreen: React.FC<{ onBack?: () => void; onNavigate?:
                 <Text style={styles.accountIconLetter}>H</Text>
               </View>
               <View>
-                <Text style={styles.accountTitle}>HDFC Bank — Salary Account</Text>
+                <Text style={styles.accountTitle}>HDFC Bank — Salary Account <PrivacyEye size={16} /></Text>
                 <Text style={styles.accountSubtitle}>•• 4821 • <Text style={styles.accountBalance}>{hideBal ? '₹ ••••' : '₹82,450'} balance</Text></Text>
               </View>
             </View>

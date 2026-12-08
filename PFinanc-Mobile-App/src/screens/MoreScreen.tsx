@@ -135,7 +135,7 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
 
           <View style={styles.summaryBanner}>
             <View>
-              <Text style={styles.bannerLabel}>COMBINED NET WORTH</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Text style={styles.bannerLabel}>COMBINED NET WORTH</Text><PrivacyEye size={18} color={colors.onSurfaceVariant} /></View>
               <View style={styles.bannerAmountRow}>
                 <Text style={[
                   styles.bannerAmount,

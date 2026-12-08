@@ -6,8 +6,6 @@ import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { MetalFormScreen } from './metals/MetalFormScreen';
 import { useBackInterceptor } from '../navigation/useBackInterceptor';
-import { usePrivacy } from '../context/PrivacyContext';
-import { PrivacyEye } from '../components/PrivacyEye';
 import { MASKED_MONEY } from '../utils/money';
 import {
   MetalItem, Summary, Metal, METALS, METAL_STYLE, RATE_UNIT, STORAGE, ACQUIRED, inr, signedInr, grams, dateText, titleCase, todayYmd,
@@ -18,7 +16,7 @@ const FILTERS: Array<[Filter, string]> = [['ALL', 'All'], ['RAW', 'Raw metal'], 
 const TYPE_ICON: Record<string, string> = { RING: 'ring', NECKLACE: 'necklace', CHAIN: 'link-variant', BANGLE: 'circle-outline', BRACELET: 'circle-double', EARRING: 'diamond-stone', PENDANT: 'rhombus-outline', ANKLET: 'circle-multiple-outline', SET: 'diamond-stone', UTENSIL: 'bowl-mix-outline', IDOL: 'human-handsup', BAR: 'gold', BISCUIT: 'gold', COIN: 'circle-multiple', WIRE: 'gesture', GRANULES: 'dots-hexagon', OTHER: 'diamond-outline' };
 /** Valuations and totals follow the privacy setting; the purchase and sale records (money that moved) do not. */
 const useMasked = () => {
-  const { hidden } = usePrivacy();
+  const hidden = false; // gold and silver values are always shown
   return { hidden, mv: (n: number | null | undefined, d = 0) => (hidden ? MASKED_MONEY : inr(n, d)), ms: (n: number | null | undefined) => (hidden ? MASKED_MONEY : signedInr(n)) };
 };
 const pnlColor = (n: number | null | undefined) => (n === null || n === undefined ? colors.onSurfaceVariant : n >= 0 ? '#0f7a4f' : '#b3261e');
@@ -89,7 +87,7 @@ export const MetalsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const heldCount = t?.count ?? 0;
   return (
     <View style={s.screen}>
-      {header('Gold & Silver', onBack, <PrivacyEye />)}
+      {header('Gold & Silver', onBack)}
       <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}>
         {loading && <ActivityIndicator color={colors.primaryContainer} />}
         {!!error && <Text style={s.err}>{error}</Text>}
