@@ -331,6 +331,32 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
               <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
             </Pressable>
             <View style={styles.divider} />
+            <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('legacy')}>
+              <View style={styles.moduleItemLeft}>
+                <View style={styles.moduleIconBox}>
+                  <MaterialIcons name="family-restroom" size={22} color={colors.primaryContainer} />
+                </View>
+                <View>
+                  <Text style={styles.moduleItemTitle}>Family Asset Map</Text>
+                  <Text style={styles.moduleItemDesc}>If something happens to me: what my family needs to find</Text>
+                </View>
+              </View>
+              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('subscriptions')}>
+              <View style={styles.moduleItemLeft}>
+                <View style={styles.moduleIconBox}>
+                  <MaterialIcons name="autorenew" size={22} color={colors.primaryContainer} />
+                </View>
+                <View>
+                  <Text style={styles.moduleItemTitle}>Subscriptions & Autopays</Text>
+                  <Text style={styles.moduleItemDesc}>Find recurring charges and spot leaks</Text>
+                </View>
+              </View>
+              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            </Pressable>
+            <View style={styles.divider} />
             <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('metals')}>
               <View style={styles.moduleItemLeft}>
                 <View style={styles.moduleIconBox}>

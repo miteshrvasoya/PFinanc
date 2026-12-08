@@ -32,6 +32,10 @@ import { AngelOneScreen } from './src/screens/AngelOneScreen';
 import { SignalsScreen } from './src/screens/SignalsScreen';
 import { MetalsScreen } from './src/screens/MetalsScreen';
 import { ReportsScreen } from './src/screens/ReportsScreen';
+import { SubscriptionsScreen } from './src/screens/SubscriptionsScreen';
+import { LegacyScreen } from './src/screens/LegacyScreen';
+import { apiClient } from './src/api/client';
+import { syncLegacyReminders } from './src/background/legacyReminders';
 import * as Notifications from 'expo-notifications';
 import { loadSettings } from './src/background/autoScanSettings';
 import { syncBackgroundRegistration } from './src/background/smsTask';
@@ -127,6 +131,7 @@ const MainNavigator = () => {
     const open = (data: any) => {
       if (data?.screen === 'smsReview') navigateRef.current('smsReview');
       else if (data?.screen === 'reports') navigateRef.current('reports', { filter: data?.kind });
+      else if (data?.screen === 'legacy') navigateRef.current('legacy');
     };
     (async () => {
       try {
@@ -137,6 +142,12 @@ const MainNavigator = () => {
       } catch { /* notifications are optional */ }
     })();
     return () => { sub?.remove(); };
+  }, [signedIn]);
+
+  // Opening the app counts as "I am fine" for the family safety switch (a no-op when it is off), and the reminders move forward.
+  useEffect(() => {
+    if (!signedIn) return;
+    apiClient.post('/api/legacy/switch/check-in', {}).then((r: any) => syncLegacyReminders(r?.data)).catch(() => undefined);
   }, [signedIn]);
 
   const lastBackAt = useRef(0);
@@ -192,6 +203,8 @@ const MainNavigator = () => {
       {activeScreen === 'budgets' && <BudgetsScreen onBack={goBack} />}
       {activeScreen === 'advisor' && <AIAdvisorScreen onBack={goBack} onNavigate={navigate} />}
       {activeScreen === 'reports' && <ReportsScreen onBack={goBack} onNavigate={navigate} initialKind={reportsKind} />}
+      {activeScreen === 'legacy' && <LegacyScreen onBack={goBack} />}
+      {activeScreen === 'subscriptions' && <SubscriptionsScreen onBack={goBack} />}
       {activeScreen === 'metals' && <MetalsScreen onBack={goBack} />}
       {activeScreen === 'signals' && <SignalsScreen onBack={goBack} />}
       {activeScreen === 'angelone' && <AngelOneScreen onBack={goBack} />}

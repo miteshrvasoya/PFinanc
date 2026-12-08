@@ -39,7 +39,8 @@
     "web": "expo start --web",
     "postinstall": "patch-package",
     "set-ip": "node scripts/set-api-url.js",
-    "test:nav": "npx tsx scripts/test-navigation.ts"
+    "test:nav": "npx tsx scripts/test-navigation.ts",
+    "test:legacy": "npx tsx scripts/test-legacy.ts"
   },
   "private": true
 }

@@ -25,6 +25,8 @@ import { aiAdvisorRouter } from './modules/ai-advisor/aiAdvisor.routes.js';
 import { angelOneRouter } from './modules/angelone/angelOne.routes.js';
 import { AngelOneScheduler } from './modules/angelone/angelOneScheduler.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
+import { subscriptionsRouter } from './modules/subscriptions/subscriptions.routes.js';
+import { legacyRouter } from './modules/legacy/legacy.routes.js';
 import { ReportsScheduler } from './modules/reports/reports.scheduler.js';
 import { signalsRouter, watchlistRouter } from './modules/signals/signals.routes.js';
 import { SignalsScheduler } from './modules/signals/signalsScheduler.js';
@@ -87,6 +89,8 @@ app.use('/api/mcp', mcpManagementRouter);
 app.use('/api/integrations/angelone', angelOneRouter);
 app.use('/api/signals', signalsRouter);
 app.use('/api/reports', reportsRouter);
+app.use('/api/subscriptions', subscriptionsRouter);
+app.use('/api/legacy', legacyRouter);
 app.use('/api/watchlist', watchlistRouter);
 
 // MCP server endpoint for external AI assistants (Claude, ChatGPT, ...). Auth is its own access token, not the app JWT.

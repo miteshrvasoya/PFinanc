@@ -125,3 +125,44 @@ Numbers come from the ledger; the AI provider only writes the wording (rule-base
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/api/integrations/angelone/portfolio/refresh` | Pulls holdings and prices from Angel One and stores them. Concurrent calls share one run. Returns `{syncedAt, holdings, prices, pricesError}`. |
+
+## Subscriptions and autopays
+
+Per user; needs `Authorization` and `x-household-id`. Run `npm run migrate` first (migration 025).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/subscriptions` | Saved subscriptions, detected suggestions, leak warnings, renewals due in 30 days and monthly/yearly totals. Reading it also files steady, repeated charges (3 or more on a regular schedule) automatically. |
+| POST | `/api/subscriptions` | Add by hand (`name`, `amount`, `cycle`, optional `paymentMethod`, `nextDue`, `accountId`, `notes`). To confirm a suggestion, also send its `key` and `source: "DETECTED"`. |
+| PATCH | `/api/subscriptions/:id` | Edit, or set `status` to `ACTIVE`, `PAUSED` or `CANCELLED`. |
+| DELETE | `/api/subscriptions/:id` | Deletes a manual entry; a detected one is dismissed so it is not suggested again. |
+| POST | `/api/subscriptions/dismiss` | "Not a subscription" for a suggestion (`key`, `name`, `amount`, `cycle`). |
+
+Detection reads confirmed expenses from accounts the person can see (last ~15 months) and looks for steady schedules (weekly to yearly) at a steady price. Leaks: price rises, overlapping streaming/music/cloud services, no recent charge, yearly renewals within 14 days.
+
+## Family asset map ("If something happens to me")
+
+Owner routes need `Authorization` and `x-household-id` and are private to the signed-in user. Run `npm run migrate` first (migration 026).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/legacy/map` | Entries (each with nominee gaps), trusted people, safety switch, summary and recent access tries. |
+| POST / PATCH / DELETE | `/api/legacy/assets[/:id]` | Add, edit or remove an entry (`kind`, `institution`, `title`, `refLast4`, `approxValue`, `nomineeStatus`, `nomineeName`, `nomineeRelation`, `nomineeUpdatedOn`, `documentsLocation`, `notes`). Only the last 4 characters of `refLast4` are stored. |
+| GET | `/api/legacy/suggestions` | PFinanc accounts and bank loans not yet on the map. |
+| POST | `/api/legacy/suggestions/import` | Adds the given `accountIds` and `loanIds`. |
+| POST | `/api/legacy/contacts` | Adds a trusted person (max 6). Returns their `accessCode` once. |
+| POST | `/api/legacy/contacts/:id/reset-code` | New code; the old one stops working. |
+| DELETE | `/api/legacy/contacts/:id` | Removes a person. With nobody left, the switch turns off. |
+| GET / PUT | `/api/legacy/switch` | `enabled`, `checkInDays` (30/60/90/180/365), `graceDays` (7/14/30), `message`. State is `OFF`, `ACTIVE`, `WARNING` or `RELEASED`, worked out from the last check-in. Enabling needs at least one person. |
+| POST | `/api/legacy/switch/check-in` | "I am fine". Cancels a pending or past release. The app also calls it when it opens. |
+| GET | `/api/legacy/preview` | Exactly what the family will see. |
+
+Public (no login):
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/legacy/open` | A self-contained page for family: type the code, see the map. |
+| POST | `/api/legacy/access` | `{ code }`. Returns the map only while the switch is `RELEASED`. Wrong, unknown and malformed codes get the same answer; 5 wrong tries lock that code for 15 minutes. |
+| GET | `/api/legacy/guide` | The free "find forgotten money" guide and the claim steps for each kind of asset. |
+
+Nothing is sent to the family automatically (the backend has no email or SMS service): the owner hands over the code, and the family opens the page.
