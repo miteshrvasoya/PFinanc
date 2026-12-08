@@ -168,6 +168,12 @@ export class AIChatService {
 
   private static async ask(session: any, cfg: any, userId: string, householdId: string, text: string, excludeLast: number) {
     // Fresh portfolio on every message so trades or price updates after the chat started are reflected.
+    const historyQuery = QueryHelper.query<{ role: 'user' | 'assistant'; content: string }>(
+      `SELECT role, content FROM (
+         SELECT role, content, created_at FROM ai_chat_messages WHERE session_id = $1 ORDER BY created_at DESC OFFSET $3 LIMIT $2
+       ) recent ORDER BY created_at ASC`,
+      [session.id, MAX_HISTORY_MESSAGES, excludeLast]
+    );
     let live = '';
     if (session.focus !== 'spending') {
       try {
@@ -179,12 +185,7 @@ export class AIChatService {
       } catch { /* optional: the frozen snapshot still answers */ }
     }
 
-    const history = await QueryHelper.query<{ role: 'user' | 'assistant'; content: string }>(
-      `SELECT role, content FROM (
-         SELECT role, content, created_at FROM ai_chat_messages WHERE session_id = $1 ORDER BY created_at DESC OFFSET $3 LIMIT $2
-       ) recent ORDER BY created_at ASC`,
-      [session.id, MAX_HISTORY_MESSAGES, excludeLast]
-    );
+    const history = await historyQuery;
 
     const messages: ChatMessage[] = [
       {
@@ -199,7 +200,7 @@ export class AIChatService {
 
     // Re-read provider/model/key from the saved config so changes made on web or mobile apply to the next message.
     const provider = AIProviderFactory.create({ provider: cfg.aiProvider, model: cfg.modelName, apiKeyOverride: cfg.apiKeyOverride });
-    return provider.chat(messages, { maxTokens: 1500 }); // throws LLMError with a user-presentable message
+    return provider.chat(messages, { maxTokens: 900, effort: 'low' }); // short answers; low effort keeps replies quick // throws LLMError with a user-presentable message
   }
 
   private static async store(session: any, userText: string, reply: { content: string; tokensTotal?: number }) {

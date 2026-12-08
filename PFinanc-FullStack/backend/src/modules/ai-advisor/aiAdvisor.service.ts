@@ -221,15 +221,18 @@ export class AIAdvisorService {
 
     try {
       // 1. Refresh market prices (best effort: a pricing outage must not block the analysis)
-      await MarketDataService.refreshPrices(householdId).catch((err) =>
-        console.warn('[AIAdvisorService] Price refresh failed, using last known prices:', err?.message)
-      );
-
-      // 2. Deterministic facts: cash flow, spending, liquidity, debt, portfolio, data quality
-      const [context, marketContext] = await Promise.all([
-        this.buildAnalysisContext(userId, householdId, cfg),
+      // Capped: a slow quote source must not hold up the whole check-up, and the market context is fetched alongside.
+      const PRICE_REFRESH_CAP_MS = 8000;
+      const [, marketContext] = await Promise.all([
+        Promise.race([
+          MarketDataService.refreshPrices(householdId),
+          new Promise((resolve) => setTimeout(resolve, PRICE_REFRESH_CAP_MS)),
+        ]).catch((err) => console.warn('[AIAdvisorService] Price refresh failed, using last known prices:', err?.message)),
         this.fetchMarketContext(),
       ]);
+
+      // 2. Deterministic facts: cash flow, spending, liquidity, debt, portfolio, data quality
+      const context = await this.buildAnalysisContext(userId, householdId, cfg);
 
       // 3. Ask the model, validate, repair once if needed
       const provider = AIProviderFactory.create({
@@ -437,7 +440,7 @@ export class AIAdvisorService {
         'https://query1.finance.yahoo.com/v7/finance/quote?symbols=%5ENSEI,%5EBSESN&fields=regularMarketPrice,regularMarketChangePercent',
         {
           headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PFinanc/1.0)' },
-          signal: AbortSignal.timeout(5000),
+          signal: AbortSignal.timeout(3000),
         }
       );
       if (response.ok) {
@@ -497,7 +500,7 @@ ${JSON.stringify(REPORT_JSON_SCHEMA)}`;
 
   static async generateReport(provider: IAIProvider, messages: ChatMessage[]) {
     const schema = { name: 'financial_advisor_report', schema: REPORT_JSON_SCHEMA };
-    const options = { temperature: 0.2, maxTokens: 16000, effort: 'high' as const, jsonSchema: schema };
+    const options = { temperature: 0.2, maxTokens: 16000, effort: 'medium' as const, jsonSchema: schema };
 
     const usage = { input: 0, output: 0, total: 0 };
     const track = (r: ChatResponse) => {

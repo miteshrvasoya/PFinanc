@@ -48,7 +48,8 @@ export class AnthropicProvider implements IAIProvider {
       const stream = this.client.beta.messages.stream({
         model: this.model,
         max_tokens: options.maxTokens ?? 32000,
-        ...(system ? { system } : {}),
+        // The big financial snapshot is identical across a chat's messages, so let Anthropic cache it (cheaper and faster).
+        ...(system ? { system: [{ type: 'text' as const, text: system, cache_control: { type: 'ephemeral' as const } }] } : {}),
         messages: conversation,
         output_config: outputConfig,
         // On a policy decline the API re-runs the request on a fallback model inside the same call.
