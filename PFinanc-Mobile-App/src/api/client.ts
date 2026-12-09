@@ -6,6 +6,10 @@ const ENV_URL = process.env.EXPO_PUBLIC_API_URL;
 const OVERRIDE_KEY = 'api_base_url_override';
 const BACKEND_PORT = 5000;
 const REQUEST_TIMEOUT_MS = 20000;
+/** Calls that wait on an AI model or an outside service get longer than an ordinary read. */
+const SLOW_TIMEOUT_MS = 120000;
+const SLOW_ENDPOINTS = ['/api/ai-advisor/chat', '/api/ai-advisor/run', '/api/reports/', '/api/integrations/angelone/', '/api/statement', '/api/signals'];
+const timeoutFor = (endpoint: string) => (SLOW_ENDPOINTS.some((p) => endpoint.startsWith(p)) ? SLOW_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
 
 const normalize = (url: string) => {
   let u = url.trim().replace(/\/+$/, '');
@@ -92,7 +96,7 @@ const getHeaders = async (customHeaders: any = {}) => {
 const request = async (method: string, endpoint: string, body?: any, headers: any = {}) => {
   const base = await getApiBaseUrl();
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutFor(endpoint));
   try {
     let response: Response;
     try {

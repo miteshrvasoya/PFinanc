@@ -54,7 +54,7 @@ export class AnthropicProvider implements IAIProvider {
         output_config: outputConfig,
         // On a policy decline the API re-runs the request on a fallback model inside the same call.
         ...(useFallbacks ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-      });
+      }, options.fast ? { timeout: 60_000, maxRetries: 1 } : undefined);
       final = await stream.finalMessage();
     } catch (err) {
       throw this.mapError(err);

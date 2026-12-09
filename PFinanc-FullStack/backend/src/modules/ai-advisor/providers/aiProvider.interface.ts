@@ -20,6 +20,8 @@ export interface ChatOptions {
   jsonSchema?: JsonSchemaSpec;
   /** Reasoning depth for providers that support it (Claude). */
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /** For interactive calls (chat): give up sooner and retry less, so the person gets an answer or a clear error instead of a long wait. */
+  fast?: boolean;
 }
 
 export interface ChatResponse {

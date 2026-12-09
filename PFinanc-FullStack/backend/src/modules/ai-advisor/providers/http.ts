@@ -6,6 +6,9 @@ const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529]);
  * fetch() for the REST-based providers: retries transient failures (429 / 5xx / network) with
  * exponential backoff, honouring Retry-After, and maps final failures to LLMError.
  */
+/** Retry/timeout settings for a call: interactive ("fast") calls try twice with a shorter timeout. */
+export const retryOptions = (o: { fast?: boolean } = {}) => (o.fast ? { attempts: 2, timeoutMs: 60_000 } : {});
+
 export async function fetchWithRetry(
   provider: string,
   url: string,

@@ -1,5 +1,5 @@
 import { IAIProvider, ChatMessage, ChatOptions, ChatResponse, LLMError } from './aiProvider.interface.js';
-import { fetchWithRetry } from './http.js';
+import { fetchWithRetry, retryOptions } from './http.js';
 import { config } from '../../../config/env.js';
 
 /**
@@ -35,7 +35,7 @@ export class OpenRouterProvider implements IAIProvider {
         temperature: options.temperature ?? 0.2,
         max_tokens: options.maxTokens ?? 8192,
       }),
-    });
+    }, retryOptions(options));
 
     // OpenRouter can report upstream failures inside a 200 response.
     if (data.error) {

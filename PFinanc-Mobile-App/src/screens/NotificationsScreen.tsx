@@ -109,6 +109,12 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({ onBack
       case 'budgets':
         onNavigate('budgets');
         break;
+      case 'advisor':
+        onNavigate('advisor');
+        break;
+      case 'reports':
+        onNavigate('reports');
+        break;
       case 'smsReview':
         onNavigate('smsReview');
         break;

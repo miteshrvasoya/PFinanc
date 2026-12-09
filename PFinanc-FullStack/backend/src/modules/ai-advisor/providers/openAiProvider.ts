@@ -1,5 +1,5 @@
 import { IAIProvider, ChatMessage, ChatOptions, ChatResponse, LLMError } from './aiProvider.interface.js';
-import { fetchWithRetry } from './http.js';
+import { fetchWithRetry, retryOptions } from './http.js';
 
 /** Reasoning-model families reject `temperature`. */
 const isReasoningModel = (model: string) => /^(o\d|gpt-5)/i.test(model);
@@ -38,7 +38,7 @@ export class OpenAIProvider implements IAIProvider {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    });
+    }, retryOptions(options));
 
     const choice = data.choices?.[0];
     if (choice?.message?.refusal || choice?.finish_reason === 'content_filter') {

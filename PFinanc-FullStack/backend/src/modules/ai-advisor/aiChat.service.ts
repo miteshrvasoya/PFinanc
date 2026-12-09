@@ -200,7 +200,13 @@ export class AIChatService {
 
     // Re-read provider/model/key from the saved config so changes made on web or mobile apply to the next message.
     const provider = AIProviderFactory.create({ provider: cfg.aiProvider, model: cfg.modelName, apiKeyOverride: cfg.apiKeyOverride });
-    return provider.chat(messages, { maxTokens: 900, effort: 'low' }); // short answers; low effort keeps replies quick // throws LLMError with a user-presentable message
+    // The cap counts thinking tokens too, so it needs room beyond the short answer. If it is still not enough, try once more with plenty.
+    try {
+      return await provider.chat(messages, { maxTokens: 4096, effort: 'low', fast: true });
+    } catch (err) {
+      if ((err as any)?.code !== 'TRUNCATED') throw err;
+      return provider.chat(messages, { maxTokens: 12000, effort: 'low', fast: true });
+    } // throws LLMError with a user-presentable message
   }
 
   private static async store(session: any, userText: string, reply: { content: string; tokensTotal?: number }) {

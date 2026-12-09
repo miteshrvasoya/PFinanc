@@ -15,8 +15,12 @@ class FakeProvider implements IAIProvider {
   calls: ChatMessage[][] = [];
   fail: LLMError | null = null;
   n = 0;
-  async chat(messages: ChatMessage[]): Promise<ChatResponse> {
+  limits: Array<number | undefined> = [];
+  truncateOnce = false;
+  async chat(messages: ChatMessage[], options: { maxTokens?: number; fast?: boolean } = {}): Promise<ChatResponse> {
     this.calls.push(messages);
+    this.limits.push(options.maxTokens);
+    if (this.truncateOnce) { this.truncateOnce = false; throw new LLMError('TRUNCATED', 'The response was cut off before it finished (output token limit reached).', 'FAKE'); }
     if (this.fail) throw this.fail;
     this.n++;
     return { content: `Answer ${this.n} about **your money**`, tokensTotal: 42 };
@@ -61,6 +65,18 @@ describe('AI chat', () => {
     expect(system).toMatch(/LIVE PORTFOLIO \(as of/);
     expect(system).toMatch(/investmentSignals/);
     expect(system).not.toMatch(/account_number/i);
+  });
+
+  it('gives the model room beyond a short answer, and retries once with more if it was still cut off', async () => {
+    fake.limits = [];
+    const ok = await request(app).post('/api/ai-advisor/chat/message').set(auth()).send({ content: 'What is my savings rate?' });
+    expect(ok.status).toBe(200);
+    expect(fake.limits).toEqual([4096]);
+    fake.limits = [];
+    fake.truncateOnce = true;
+    const retried = await request(app).post('/api/ai-advisor/chat/message').set(auth()).send({ sessionId: ok.body.data.sessionId, content: 'What would you change, in detail?' });
+    expect(retried.status).toBe(200);
+    expect(fake.limits).toEqual([4096, 12000]);
   });
 
   it('keeps history across messages and refreshes the live block each time', async () => {

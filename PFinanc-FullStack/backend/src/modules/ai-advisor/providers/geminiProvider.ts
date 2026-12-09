@@ -1,5 +1,5 @@
 import { IAIProvider, ChatMessage, ChatOptions, ChatResponse, LLMError } from './aiProvider.interface.js';
-import { fetchWithRetry } from './http.js';
+import { fetchWithRetry, retryOptions } from './http.js';
 
 const BLOCKED_FINISH_REASONS = new Set(['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII']);
 
@@ -41,7 +41,7 @@ export class GeminiProvider implements IAIProvider {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
       body: JSON.stringify(body),
-    });
+    }, retryOptions(options));
 
     if (data.promptFeedback?.blockReason) {
       throw new LLMError('REFUSED', `Gemini blocked the request (${data.promptFeedback.blockReason}).`, this.name);
