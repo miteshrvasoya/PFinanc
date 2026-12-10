@@ -307,6 +307,23 @@ class ApiClient {
     });
   }
 
+  /** Change a member's role (owner), their switches, or suspend / reactivate them. */
+  async updateMember(householdId: string, memberId: string, data: { role?: string; permissions?: Record<string, boolean>; status?: 'ACTIVE' | 'SUSPENDED' }) {
+    return this.request(`/households/${householdId}/members/${memberId}`, { method: 'PATCH', body: JSON.stringify(data) });
+  }
+
+  async removeMember(householdId: string, memberId: string) {
+    return this.request(`/households/${householdId}/members/${memberId}`, { method: 'DELETE' });
+  }
+
+  async leaveHousehold(householdId: string) {
+    return this.request(`/households/${householdId}/leave`, { method: 'POST' });
+  }
+
+  async transferOwnership(householdId: string, memberId: string) {
+    return this.request(`/households/${householdId}/transfer-ownership`, { method: 'POST', body: JSON.stringify({ member_id: memberId }) });
+  }
+
   // ==========================================
   // PHASE 2 & 2.5: INVESTMENTS, ASSETS & ONBOARDING
   // ==========================================
@@ -401,7 +418,7 @@ class ApiClient {
     return this.request('/invitations');
   }
 
-  async createInvitation(data: { email: string; name?: string; role?: string }) {
+  async createInvitation(data: { email: string; name?: string; role?: string; permissions?: Record<string, boolean> }) {
     return this.request('/invitations', {
       method: 'POST',
       body: JSON.stringify(data),

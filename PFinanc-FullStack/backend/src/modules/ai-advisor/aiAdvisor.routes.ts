@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.js';
-import { requireHouseholdAccess } from '../../middleware/rbac.js';
+import { requireHouseholdAccess, requirePermission } from '../../middleware/rbac.js';
 import { AIAdvisorController } from './aiAdvisor.controller.js';
 
 export const aiAdvisorRouter = Router();
 
 // All routes require auth + household membership
-aiAdvisorRouter.use(authenticate, requireHouseholdAccess());
+aiAdvisorRouter.use(authenticate, requireHouseholdAccess(), requirePermission('use_ai'));
 
 // Config
 aiAdvisorRouter.get('/config', AIAdvisorController.getConfig);

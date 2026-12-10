@@ -10,6 +10,7 @@ import { colors } from '../theme/colors';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
 import { ServerSettingsModal } from '../components/ServerSettingsModal';
+import { JoinFamilyModal } from '../components/JoinFamilyModal';
 
 export const LoginScreen = () => {
   const insets = useSafeAreaInsets();
@@ -21,6 +22,7 @@ export const LoginScreen = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [serverModal, setServerModal] = useState(false);
+  const [joinModal, setJoinModal] = useState(false);
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
@@ -147,11 +149,18 @@ export const LoginScreen = () => {
             <Text style={styles.link}>Create an account</Text>
           </Pressable>
         </View>
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>Family member? </Text>
+          <Pressable onPress={() => setJoinModal(true)} hitSlop={8}>
+            <Text style={styles.link}>Have an invite code?</Text>
+          </Pressable>
+        </View>
         <Pressable onPress={() => setServerModal(true)} style={styles.serverLink} hitSlop={8}>
           <MaterialIcons name="settings-ethernet" size={16} color={colors.outline} />
           <Text style={styles.serverLinkText}>Can't connect? Server settings</Text>
         </Pressable>
         <View style={{ height: insets.bottom + 16 }} />
+        <JoinFamilyModal visible={joinModal} onClose={() => setJoinModal(false)} />
         <ServerSettingsModal visible={serverModal} onClose={() => setServerModal(false)} />
       </ScrollView>
     </KeyboardAvoidingView>

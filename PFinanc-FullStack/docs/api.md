@@ -168,3 +168,19 @@ Public (no login):
 | GET | `/api/legacy/guide` | The free "find forgotten money" guide and the claim steps for each kind of asset. |
 
 Nothing is sent to the family automatically (the backend has no email or SMS service): the owner hands over the code, and the family opens the page.
+
+## Family management
+
+| Method | Path | Who | What it does |
+| --- | --- | --- | --- |
+| GET | `/api/households/:id` | any member | Household with `members[]` (`role`, `status`, `permissions`, `effective_permissions`) plus `my_role` and `my_permissions`. |
+| POST | `/api/invitations` | owner, admin | `{ email, name?, role?, permissions? }`. Returns the invitation with `invite_code` and, when `WEB_APP_URL` is set, `invite_url`. A new invitation replaces any earlier pending one for the same email. |
+| GET | `/api/invitations` | owner, admin | Invitations (they carry the join codes, so members cannot read them). Past-date pending ones show as `EXPIRED`. |
+| POST | `/api/invitations/:id/revoke` | owner, admin | Cancels a pending invitation. |
+| GET / POST | `/api/invitations/public/:token`, `/accept` | public | Look up and accept an invitation (`{ name?, password }`). Used by the web `/invite` page and the mobile "Have an invite code?" sheet. |
+| PATCH | `/api/households/:id/members/:memberId` | owner (role), owner/admin (rest) | `{ role?, permissions?, status? }` where `status` is `ACTIVE` or `SUSPENDED`. Admins can only manage members and viewers. Nobody changes the owner or themselves. |
+| DELETE | `/api/households/:id/members/:memberId` | owner, admin | Removes a member. Their accounts and history stay; they can be invited again. |
+| POST | `/api/households/:id/leave` | any non-owner | The caller leaves. |
+| POST | `/api/households/:id/transfer-ownership` | owner | `{ member_id }`. The new owner takes over; the old owner becomes an admin. |
+
+**Switches** (`permissions`, all default on): `add_transactions`, `view_investments`, `use_ai`. Owners and admins always have all of them; a viewer can never add transactions. A switch that is off returns `403` with `error.code = PERMISSION_OFF`. Enforced on `/api/transactions` (writes), `/api/investments/*`, `/api/ai-advisor/*` and `/api/voice/*`.

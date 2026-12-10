@@ -6,7 +6,7 @@ export class HouseholdsController {
   static async getHousehold(req: Request, res: Response, next: NextFunction) {
     try {
       const householdId = getHouseholdId(req);
-      const result = await HouseholdsService.getHousehold(householdId);
+      const result = await HouseholdsService.getHousehold(householdId, req.user!.id);
       res.json({ success: true, data: result });
     } catch (error) {
       next(error);
@@ -42,5 +42,26 @@ export class HouseholdsController {
     } catch (error) {
       next(error);
     }
+  }
+
+  static async updateMember(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await HouseholdsService.updateMember(getHouseholdId(req), req.user!.id, req.householdMembership!.role, getParam(req, 'memberId'), req.body);
+      res.json({ success: true, data: result });
+    } catch (error) { next(error); }
+  }
+
+  static async removeMember(req: Request, res: Response, next: NextFunction) {
+    try {
+      res.json({ success: true, data: await HouseholdsService.removeMember(getHouseholdId(req), req.user!.id, req.householdMembership!.role, getParam(req, 'memberId')) });
+    } catch (error) { next(error); }
+  }
+
+  static async leave(req: Request, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await HouseholdsService.leave(getHouseholdId(req), req.user!.id) }); } catch (error) { next(error); }
+  }
+
+  static async transferOwnership(req: Request, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await HouseholdsService.transferOwnership(getHouseholdId(req), req.user!.id, req.body.member_id) }); } catch (error) { next(error); }
   }
 }

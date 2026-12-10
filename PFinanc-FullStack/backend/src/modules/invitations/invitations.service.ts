@@ -4,12 +4,15 @@ import jwt from 'jsonwebtoken';
 import { QueryHelper } from '../../database/queryHelper.js';
 import { config } from '../../config/env.js';
 import { logAudit } from '../../utils/audit.js';
+import { cleanPermissions } from '../households/permissions.js';
+
+const withUrl = <T extends { token: string }>(inv: T) => ({ ...inv, invite_code: inv.token, invite_url: config.webAppUrl ? `${config.webAppUrl}/invite?token=${inv.token}` : null });
 
 export class InvitationsService {
   static async createInvitation(
     householdId: string,
     inviterUserId: string,
-    data: { email: string; name?: string; role?: 'ADMIN' | 'MEMBER' | 'VIEWER' }
+    data: { email: string; name?: string; role?: 'ADMIN' | 'MEMBER' | 'VIEWER'; permissions?: unknown }
   ) {
     const email = data.email.toLowerCase().trim();
     const role = data.role || 'MEMBER';
@@ -30,6 +33,12 @@ export class InvitationsService {
       throw error;
     }
 
+    // One live invitation per email: a new one replaces any earlier pending one.
+    await QueryHelper.query(
+      `UPDATE household_invitations SET status = 'REVOKED', updated_at = NOW() WHERE household_id = $1 AND email = $2 AND status = 'PENDING'`,
+      [householdId, email]
+    );
+
     const token = crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(); // 7 days
 
@@ -39,24 +48,28 @@ export class InvitationsService {
       email,
       name,
       role,
+      permissions: JSON.stringify(cleanPermissions(data.permissions)),
       token,
       status: 'PENDING',
       expires_at: expiresAt,
     });
 
-    await logAudit(householdId, inviterUserId, 'HOUSEHOLD', householdId, 'CREATE', null, invitation);
-    return invitation;
+    await logAudit(householdId, inviterUserId, 'HOUSEHOLD', householdId, 'CREATE', null, { ...invitation, token: undefined });
+    return withUrl(invitation as any);
   }
 
   static async listInvitations(householdId: string) {
-    return QueryHelper.query(
+    const rows = await QueryHelper.query<any>(
       `SELECT hi.*, u.name as inviter_name
        FROM household_invitations hi
        JOIN users u ON u.id = hi.inviter_user_id
        WHERE hi.household_id = $1
-       ORDER BY hi.created_at DESC`,
+       ORDER BY hi.created_at DESC
+       LIMIT 100`,
       [householdId]
     );
+    // A pending invitation past its date is shown as expired; its code no longer works.
+    return rows.map((r) => withUrl({ ...r, status: r.status === 'PENDING' && new Date(r.expires_at) < new Date() ? 'EXPIRED' : r.status }));
   }
 
   static async getInvitationByToken(token: string) {
@@ -137,10 +150,11 @@ export class InvitationsService {
           household_id: inv.household_id,
           user_id: user.id,
           role: inv.role,
+          permissions: JSON.stringify(inv.permissions || {}),
           status: 'ACTIVE',
         }, client);
       } else if (membership.status !== 'ACTIVE') {
-        await QueryHelper.update('household_members', membership.id, { status: 'ACTIVE', role: inv.role }, '', [], client);
+        await QueryHelper.update('household_members', membership.id, { status: 'ACTIVE', role: inv.role, permissions: JSON.stringify(inv.permissions || {}) }, '', [], client);
       }
 
       const existingOnboarding = await QueryHelper.queryOne(

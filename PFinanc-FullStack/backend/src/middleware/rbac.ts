@@ -1,9 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import { QueryHelper } from '../database/queryHelper.js';
+import { effectivePermissions, PermissionKey } from '../modules/households/permissions.js';
 
 export interface HouseholdMembership {
   household_id: string;
   role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
+  permissions?: Record<string, boolean> | null;
 }
 
 declare global {
@@ -60,7 +62,7 @@ export function requireHouseholdAccess(
       }
 
       const member = await QueryHelper.queryOne<HouseholdMembership>(
-        `SELECT household_id, role FROM household_members WHERE household_id = $1 AND user_id = $2 AND status = 'ACTIVE'`,
+        `SELECT household_id, role, permissions FROM household_members WHERE household_id = $1 AND user_id = $2 AND status = 'ACTIVE'`,
         [householdId, user.id]
       );
 
@@ -93,6 +95,23 @@ export function requireHouseholdAccess(
     } catch (error: any) {
       res.status(500).json({ success: false, error: { code: 'RBAC_ERROR', message: error.message } });
     }
+  };
+}
+
+/**
+ * Blocks a member whose switch for `key` is off. Use after requireHouseholdAccess().
+ * With { writesOnly: true } reading stays open and only POST/PUT/PATCH/DELETE are checked.
+ */
+export function requirePermission(key: PermissionKey, options: { writesOnly?: boolean } = {}) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const m = req.householdMembership;
+    if (!m) { res.status(403).json({ success: false, error: { code: 'HOUSEHOLD_ACCESS_DENIED', message: 'You do not have access to this household' } }); return; }
+    if (options.writesOnly && READ_ONLY_METHODS.has(req.method)) { next(); return; }
+    if (!effectivePermissions(m.role, m.permissions as any)[key]) {
+      res.status(403).json({ success: false, error: { code: 'PERMISSION_OFF', message: 'The household owner has turned this off for you.', permission: key } });
+      return;
+    }
+    next();
   };
 }
 

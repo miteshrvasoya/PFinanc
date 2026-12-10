@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { TransactionsController } from './transactions.controller.js';
 import { authenticate } from '../../middleware/auth.js';
-import { requireHouseholdAccess } from '../../middleware/rbac.js';
+import { requireHouseholdAccess, requirePermission } from '../../middleware/rbac.js';
 import { validate } from '../../middleware/validate.js';
 import { ASSIGNABLE_TRANSACTION_TYPES } from '../accounts/ledgerTypes.js';
 
@@ -41,6 +41,7 @@ const updateTransactionSchema = z.object({
 
 router.use(authenticate);
 router.use(requireHouseholdAccess());
+router.use(requirePermission('add_transactions', { writesOnly: true }));
 
 router.get('/', TransactionsController.list);
 router.post('/', validate({ body: createTransactionSchema }), TransactionsController.create);

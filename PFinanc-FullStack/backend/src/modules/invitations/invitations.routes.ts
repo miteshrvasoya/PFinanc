@@ -4,6 +4,7 @@ import { InvitationsController } from './invitations.controller.js';
 import { authenticate } from '../../middleware/auth.js';
 import { requireHouseholdAccess } from '../../middleware/rbac.js';
 import { validate } from '../../middleware/validate.js';
+import { PERMISSION_KEYS } from '../households/permissions.js';
 
 const router = Router();
 
@@ -11,6 +12,7 @@ const createInvitationSchema = z.object({
   email: z.string().email(),
   name: z.string().optional(),
   role: z.enum(['ADMIN', 'MEMBER', 'VIEWER']).optional(),
+  permissions: z.object(Object.fromEntries(PERMISSION_KEYS.map((k) => [k, z.boolean().optional()]))).strict().optional(),
 });
 
 const acceptInvitationSchema = z.object({
@@ -25,7 +27,8 @@ router.post('/public/:token/accept', validate({ body: acceptInvitationSchema }),
 // Protected household routes
 router.use(authenticate);
 
-router.get('/', requireHouseholdAccess(), InvitationsController.list);
+// The list carries the join codes, so only owners and admins may read it.
+router.get('/', requireHouseholdAccess(['OWNER', 'ADMIN']), InvitationsController.list);
 router.post('/', requireHouseholdAccess(['OWNER', 'ADMIN']), validate({ body: createInvitationSchema }), InvitationsController.create);
 router.post('/:id/revoke', requireHouseholdAccess(['OWNER', 'ADMIN']), InvitationsController.revoke);
 

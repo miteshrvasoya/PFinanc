@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.js';
-import { requireHouseholdAccess } from '../../middleware/rbac.js';
+import { requireHouseholdAccess, requirePermission } from '../../middleware/rbac.js';
 import { SecuritiesController } from './securities/securities.controller.js';
 import { PortfolioController } from './portfolio/portfolio.controller.js';
 import { InvestmentTransactionsController } from './transactions/investmentTransactions.controller.js';
@@ -15,7 +15,7 @@ import { DataQualityService } from './data-quality/dataQuality.service.js';
 export const investmentsRouter = Router();
 
 // Apply auth and household membership middleware to all investment routes
-investmentsRouter.use(authenticate, requireHouseholdAccess());
+investmentsRouter.use(authenticate, requireHouseholdAccess(), requirePermission('view_investments'));
 
 // 1. Securities
 investmentsRouter.get('/securities/search', SecuritiesController.search);

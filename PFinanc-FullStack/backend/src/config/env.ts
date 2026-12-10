@@ -32,6 +32,8 @@ export const config = {
     siteUrl: process.env.OPENROUTER_SITE_URL || 'http://localhost:3000',
     appName: process.env.OPENROUTER_APP_NAME || 'PFinanc',
   },
+  // Public address of the web app, used to build invite links (optional). Example: https://pfinanc.example.com
+  webAppUrl: (process.env.WEB_APP_URL || '').replace(/\/+$/, ''),
   // Voice entry uses its own model so it can differ from the chat/report model. It must accept audio input on OpenRouter.
   voice: {
     model: process.env.VOICE_MODEL || 'google/gemini-2.5-flash',

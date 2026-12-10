@@ -13,6 +13,12 @@ PFinanc provides a dual-layer security model: **Household Multi-Tenancy Boundary
 | **`MEMBER`** | Filtered | Accessible | Yes | Yes | No | No | No |
 | **`VIEWER`** | Read-Only | Read-Only | No | No | No | No | No |
 
+### Per-member switches
+
+On top of the role, the owner or an admin can turn these off for a member or viewer: **add transactions**, **see investments**, **use the AI advisor and voice entry**. They apply immediately. Owners and admins always have all three, and viewers can never add transactions. Admins can manage members and viewers but not other admins; only the owner changes roles, hands over ownership or manages admins. Members can be paused (locked out, nothing deleted) or removed.
+
+Not covered by the switches: the dashboard's net-worth figures and the Angel One integration screens still follow the role only.
+
 ---
 
 ## 2. Account Ownership & Visibility
