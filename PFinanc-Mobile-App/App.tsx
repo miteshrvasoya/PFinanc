@@ -260,6 +260,7 @@ const MainNavigator = () => {
       <VoiceAIModal
         visible={voiceAIVisible}
         onClose={() => setVoiceAIVisible(false)}
+        onSaved={() => setRefreshKey(k => k + 1)}
       />
     </View>
   );

@@ -32,6 +32,12 @@ export const config = {
     siteUrl: process.env.OPENROUTER_SITE_URL || 'http://localhost:3000',
     appName: process.env.OPENROUTER_APP_NAME || 'PFinanc',
   },
+  // Voice entry uses its own model so it can differ from the chat/report model. It must accept audio input on OpenRouter.
+  voice: {
+    model: process.env.VOICE_MODEL || 'google/gemini-2.5-flash',
+    // Optional second model tried when the first one fails (for example a free model that is rate limited).
+    fallbackModel: process.env.VOICE_FALLBACK_MODEL || '',
+  },
   aiProviders: {
     openAiApiKey: process.env.OPENAI_API_KEY,
     geminiApiKey: process.env.GEMINI_API_KEY,

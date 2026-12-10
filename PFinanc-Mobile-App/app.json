@@ -21,7 +21,8 @@
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
         "android.permission.READ_SMS",
-        "android.permission.RECEIVE_SMS"
+        "android.permission.RECEIVE_SMS",
+        "android.permission.RECORD_AUDIO"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#0d3829",
@@ -36,6 +37,10 @@
     },
     "plugins": [
       "@react-native-community/datetimepicker",
+      [
+        "expo-audio",
+        { "microphonePermission": "PFinanc uses the microphone so you can speak a transaction instead of typing it." }
+      ],
       [
         "expo-splash-screen",
         {
