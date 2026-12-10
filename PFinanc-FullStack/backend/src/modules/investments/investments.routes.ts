@@ -10,6 +10,7 @@ import { RetirementController } from './retirement/retirement.controller.js';
 import { InvestmentImportsController } from './imports/investmentImports.controller.js';
 import { PriceChartService } from './charts/priceChart.service.js';
 import { getHouseholdId } from '../../utils/request.js';
+import { DataQualityService } from './data-quality/dataQuality.service.js';
 
 export const investmentsRouter = Router();
 
@@ -55,6 +56,14 @@ investmentsRouter.delete('/holdings/:symbol/buy-date', async (req, res, next) =>
     if (err?.status) return res.status(err.status).json({ success: false, error: { code: err.code || 'BUY_DATE_ERROR', message: err.message } });
     next(err);
   }
+});
+
+// Data check: duplicate securities, the same stock in several accounts, identical trades. Fix merges exact duplicates only.
+investmentsRouter.get('/data-check', async (req, res, next) => {
+  try { res.json({ success: true, data: await DataQualityService.scan(getHouseholdId(req)) }); } catch (e) { next(e); }
+});
+investmentsRouter.post('/data-check/fix', requireHouseholdAccess(['OWNER', 'ADMIN']), async (req, res, next) => {
+  try { res.json({ success: true, data: await DataQualityService.fix(getHouseholdId(req)) }); } catch (e) { next(e); }
 });
 
 investmentsRouter.get('/portfolio', PortfolioController.getSummary);

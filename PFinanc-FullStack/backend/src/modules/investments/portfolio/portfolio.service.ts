@@ -1,5 +1,5 @@
 import { QueryHelper } from '../../../database/queryHelper.js';
-import { HoldingsService } from '../holdings/holdings.service.js';
+import { HoldingsService, consolidateHoldings } from '../holdings/holdings.service.js';
 import { FixedDepositsService } from '../fixed-deposits/fixedDeposits.service.js';
 import { RetirementService } from '../retirement/retirement.service.js';
 import { PreciousMetalsService } from '../../precious-metals/preciousMetals.service.js';
@@ -242,6 +242,14 @@ export class PortfolioService {
 
     const xirr = this.calculateXIRR(cashFlows);
 
+    // Today's move and best/worst performers, one row per stock across accounts.
+    const stocks = consolidateHoldings(holdings).filter((h) => h.current_quantity > 0);
+    const moving = stocks.filter((h) => h.day_change != null);
+    const dayChange = moving.length ? moving.reduce((t, h) => t + (h.day_change as number), 0) : null;
+    const prevValue = moving.reduce((t, h) => t + h.current_value - (h.day_change as number), 0);
+    const ranked = stocks.filter((h) => h.total_invested > 0).sort((a, b) => b.unrealized_pnl_percent - a.unrealized_pnl_percent);
+    const pick = (h?: (typeof stocks)[number]) => h ? { symbol: h.symbol, name: h.name, pnl: h.unrealized_pnl, pnlPercent: h.unrealized_pnl_percent } : null;
+
     return {
       summary: {
         totalInvested,
@@ -251,6 +259,10 @@ export class PortfolioService {
         totalRealizedPnL,
         totalDividends,
         xirr,
+        dayChange,
+        dayChangePercent: dayChange != null && prevValue > 0 ? (dayChange / prevValue) * 100 : null,
+        bestPerformer: pick(ranked[0]),
+        worstPerformer: ranked.length > 1 ? pick(ranked[ranked.length - 1]) : null,
         holdingsCount: holdings.filter((h) => h.current_quantity > 0).length,
         fdCount: fds.filter((f) => f.status === 'ACTIVE').length,
         retirementCount: retirementAccounts.length,

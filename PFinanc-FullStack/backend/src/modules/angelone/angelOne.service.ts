@@ -1,5 +1,6 @@
 import { config } from '../../config/env.js';
 import { pool } from '../../database/db.js';
+import { DataQualityService } from '../investments/data-quality/dataQuality.service.js';
 import { QueryHelper } from '../../database/queryHelper.js';
 import { HoldingsService } from '../investments/holdings/holdings.service.js';
 import { MarketDataService } from '../investments/prices/marketData.service.js';
@@ -20,6 +21,10 @@ export interface AngelHolding {
   exchange: string;
   isin: string;
   quantity: number;
+  /** Part of `quantity` that is bought or allotted but not yet settled (new IPO listings). */
+  t1Quantity: number;
+  /** Pledged as collateral; reported only, Angel One may or may not already count it in `quantity`. */
+  pledgedQuantity: number;
   averagePrice: number;
   ltp: number;
   previousClose: number | null;
@@ -112,31 +117,44 @@ export class AngelOneService {
   // ── Holdings ─────────────────────────────────────────────────────────────
 
   static normalizeHoldings(raw: RawHolding[]): AngelHolding[] {
-    return raw
-      .filter((h) => Number(h.quantity) > 0)
-      .map((h) => {
-        const qty = Number(h.quantity);
-        const avg = Number(h.averageprice) || 0;
-        const ltp = Number(h.ltp) || 0;
-        const invested = qty * avg;
-        const current = qty * ltp;
-        const pnl = h.profitandloss != null ? Number(h.profitandloss) : current - invested;
-        return {
-          symbol: baseSymbol(h.tradingsymbol),
-          tradingSymbol: h.tradingsymbol,
-          exchange: h.exchange,
-          isin: (h.isin || '').toUpperCase(),
-          quantity: qty,
-          averagePrice: round2(avg),
-          ltp: round2(ltp),
-          previousClose: h.close != null ? round2(Number(h.close)) : null,
-          investedValue: round2(invested),
-          currentValue: round2(current),
-          pnl: round2(pnl),
-          pnlPct: h.pnlpercentage != null ? round2(Number(h.pnlpercentage)) : invested > 0 ? round2((pnl / invested) * 100) : 0,
-          token: h.symboltoken,
-        };
+    // One entry per stock. Angel One can list the same ISIN more than once (NSE and BSE rows, or different products),
+    // and a share that was bought or allotted (an IPO that just listed) shows under "t1quantity" until it settles.
+    // Counting only `quantity` hid new listings, and saving each row separately made the last one overwrite the rest.
+    const groups = new Map<string, RawHolding[]>();
+    for (const h of raw) {
+      const key = (h.isin || '').toUpperCase() || `${h.exchange}:${baseSymbol(h.tradingsymbol)}`;
+      groups.set(key, [...(groups.get(key) || []), h]);
+    }
+    const out: AngelHolding[] = [];
+    for (const rows of groups.values()) {
+      const parts = rows.map((r) => ({ r, settled: Math.max(0, Number(r.quantity) || 0), t1: Math.max(0, Number(r.t1quantity) || 0) }));
+      const total = parts.reduce((t, p) => t + p.settled + p.t1, 0);
+      if (!(total > 0)) continue;
+      const primary = (parts.find((p) => p.r.exchange === 'NSE' && p.settled + p.t1 > 0) ?? parts.find((p) => p.settled + p.t1 > 0)!).r;
+      const invested = parts.reduce((t, p) => t + (p.settled + p.t1) * (Number(p.r.averageprice) || 0), 0);
+      const ltp = Number(primary.ltp) || Number(parts.find((p) => Number(p.r.ltp) > 0)?.r.ltp) || 0;
+      const avg = invested / total;
+      const current = total * ltp;
+      const pnl = current - invested;
+      out.push({
+        symbol: baseSymbol(primary.tradingsymbol),
+        tradingSymbol: primary.tradingsymbol,
+        exchange: primary.exchange,
+        isin: (primary.isin || '').toUpperCase(),
+        quantity: total,
+        t1Quantity: parts.reduce((t, p) => t + p.t1, 0),
+        pledgedQuantity: parts.reduce((t, p) => t + (Number(p.r.collateralquantity) || 0), 0),
+        averagePrice: round2(avg),
+        ltp: round2(ltp),
+        previousClose: primary.close != null && Number(primary.close) > 0 ? round2(Number(primary.close)) : null,
+        investedValue: round2(invested),
+        currentValue: round2(current),
+        pnl: round2(pnl),
+        pnlPct: invested > 0 ? round2((pnl / invested) * 100) : 0,
+        token: primary.symboltoken,
       });
+    }
+    return out;
   }
 
   /** Live read from Angel One without storing anything, annotated with what PFinanc already knows. */
@@ -174,7 +192,7 @@ export class AngelOneService {
       const today = istDate();
 
       const client = await pool.connect();
-      const summary = { account: '', holdings: holdings.length, securitiesCreated: 0, snapshotsSaved: 0, closedPositions: 0, pricesSaved: 0, skippedNoIsin: 0 };
+      const summary = { account: '', holdings: holdings.length, securitiesCreated: 0, snapshotsSaved: 0, closedPositions: 0, pricesSaved: 0, skippedNoIsin: 0, includingUnsettled: 0, duplicatesMerged: 0 };
       try {
         await client.query('BEGIN');
 
@@ -193,13 +211,21 @@ export class AngelOneService {
 
         const seen = new Set<string>();
         for (const h of holdings) {
-          if (!h.isin) { summary.skippedNoIsin++; continue; }
+          // A holding with no ISIN (rare, but new listings can arrive that way) is still a holding: match it by symbol.
+          if (!h.isin) summary.skippedNoIsin++;
+          if (h.t1Quantity > 0) summary.includingUnsettled++;
           const type = looksLikeEtf(h.symbol) ? 'ETF' : 'STOCK';
-          let sec = await QueryHelper.queryOne<{ id: string }>(`SELECT id FROM securities WHERE isin = $1`, [h.isin], client);
-          if (!sec) sec = await QueryHelper.queryOne<{ id: string }>(`SELECT id FROM securities WHERE UPPER(symbol) = $1 AND exchange = $2 LIMIT 1`, [h.symbol, h.exchange], client);
+          let sec = h.isin ? await QueryHelper.queryOne<{ id: string }>(`SELECT id FROM securities WHERE isin = $1`, [h.isin], client) : null;
+          if (!sec) {
+            // Same company under another spelling ("TCS", "TCS-EQ", "tcs"): reuse it and teach it the ISIN so it matches directly next time.
+            sec = await QueryHelper.queryOne<{ id: string }>(
+              `SELECT id FROM securities WHERE UPPER(REGEXP_REPLACE(symbol, '-(EQ|BE|BZ|SM|ST|BL|IL|GR)$|\\.(NS|BO)$', '', 'i')) = $1 AND (isin IS NULL OR isin = $2) ORDER BY (exchange = $3) DESC, created_at LIMIT 1`,
+              [h.symbol, h.isin || '', h.exchange === 'BSE' ? 'BSE' : 'NSE'], client);
+            if (sec && h.isin) await client.query(`UPDATE securities SET isin = $2, updated_at = NOW() WHERE id = $1 AND isin IS NULL`, [sec.id, h.isin]);
+          }
           if (!sec) {
             sec = await QueryHelper.insert<{ id: string }>('securities', {
-              symbol: h.symbol, isin: h.isin, name: h.symbol, security_type: type, exchange: h.exchange === 'BSE' ? 'BSE' : 'NSE',
+              symbol: h.symbol, isin: h.isin || null, name: h.symbol, security_type: type, exchange: h.exchange === 'BSE' ? 'BSE' : 'NSE',
               asset_class: type === 'ETF' ? 'ETF' : 'EQUITY', currency: 'INR',
             }, client);
             summary.securitiesCreated++;
@@ -218,10 +244,11 @@ export class AngelOneService {
 
           if (h.ltp > 0) {
             await client.query(
-              `INSERT INTO security_prices (security_id, price_date, close, adjusted_close, currency, source, is_stale)
-               VALUES ($1,$2,$3,$3,'INR','ANGEL_ONE',false)
-               ON CONFLICT (security_id, price_date) DO UPDATE SET close = EXCLUDED.close, adjusted_close = EXCLUDED.adjusted_close, source = 'ANGEL_ONE', is_stale = false`,
-              [sec!.id, today, h.ltp]
+              `INSERT INTO security_prices (security_id, price_date, close, adjusted_close, currency, source, is_stale, previous_close)
+               VALUES ($1,$2,$3,$3,'INR','ANGEL_ONE',false,$4)
+               ON CONFLICT (security_id, price_date) DO UPDATE SET close = EXCLUDED.close, adjusted_close = EXCLUDED.adjusted_close, source = 'ANGEL_ONE', is_stale = false,
+                 previous_close = COALESCE(EXCLUDED.previous_close, security_prices.previous_close)`,
+              [sec!.id, today, h.ltp, h.previousClose]
             );
             summary.pricesSaved++;
           }
@@ -246,8 +273,10 @@ export class AngelOneService {
           summary.closedPositions++;
         }
 
-        await client.query(`INSERT INTO angelone_sync_log (household_id, kind, status, summary) VALUES ($1,'HOLDINGS','OK',$2)`, [householdId, JSON.stringify(summary)]);
         await client.query('COMMIT');
+        // Tidy up after the sync: if an older import left the same stock under another symbol, merge them now so it shows once.
+        try { summary.duplicatesMerged = (await DataQualityService.fix(householdId)).merged; } catch (e) { console.warn('[AngelOne] duplicate clean-up skipped:', (e as Error).message); }
+        await QueryHelper.query(`INSERT INTO angelone_sync_log (household_id, kind, status, summary) VALUES ($1,'HOLDINGS','OK',$2)`, [householdId, JSON.stringify(summary)]);
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;

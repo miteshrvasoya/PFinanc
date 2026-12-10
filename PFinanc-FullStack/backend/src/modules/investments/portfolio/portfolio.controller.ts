@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { PortfolioService } from './portfolio.service.js';
-import { HoldingsService } from '../holdings/holdings.service.js';
+import { HoldingsService, consolidateHoldings } from '../holdings/holdings.service.js';
 import { getHouseholdId } from '../../../utils/request.js';
 
 export class PortfolioController {
@@ -29,7 +29,7 @@ export class PortfolioController {
         securityId,
       });
 
-      res.json({ success: true, data: holdings });
+      res.json({ success: true, data: req.query.group === 'security' ? consolidateHoldings(holdings) : holdings });
     } catch (error) {
       next(error);
     }

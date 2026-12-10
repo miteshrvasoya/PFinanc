@@ -22,6 +22,13 @@ export interface SecurityHolding {
   current_price: number;
   price_date: string | null;
   is_stale: boolean;
+  /** Yesterday's close, when known. */
+  previous_close?: number | null;
+  /** Today's move in rupees and percent (null when there is no recent previous close). */
+  day_change?: number | null;
+  day_change_percent?: number | null;
+  /** Share of the listed holdings' value, in percent. */
+  weight_percent?: number;
   current_value: number;
   unrealized_pnl: number;
   unrealized_pnl_percent: number;
@@ -119,13 +126,15 @@ export class HoldingsService {
         CAST(it.net_amount AS FLOAT) AS net_amount,
         CAST(p.close AS FLOAT) AS latest_price,
         p.price_date,
+        CAST(p.prev_close AS FLOAT) AS prev_close,
         COALESCE(p.is_stale, false) AS is_stale
       FROM investment_transactions it
       JOIN accounts a ON a.id = it.investment_account_id
       JOIN users u ON u.id = a.owner_user_id
       LEFT JOIN securities s ON s.id = it.security_id
       LEFT JOIN LATERAL (
-        SELECT close, price_date, is_stale
+        SELECT close, price_date, is_stale,
+               COALESCE(sp.previous_close, (SELECT p2.close FROM security_prices p2 WHERE p2.security_id = sp.security_id AND p2.price_date < sp.price_date ORDER BY p2.price_date DESC LIMIT 1)) AS prev_close
         FROM security_prices sp
         WHERE sp.security_id = s.id
         ORDER BY price_date DESC
@@ -237,6 +246,7 @@ export class HoldingsService {
           total_invested: totalInvested,
           current_price: currentPrice,
           price_date: pos.meta.price_date,
+          previous_close: pos.meta.prev_close ?? null,
           is_stale: pos.meta.is_stale,
           current_value: currentValue,
           unrealized_pnl: unrealizedPnL,
@@ -287,6 +297,7 @@ export class HoldingsService {
           s.exchange,
           CAST(p.close AS FLOAT) AS latest_price,
           p.price_date,
+          CAST(p.prev_close AS FLOAT) AS prev_close,
           COALESCE(p.is_stale, false) AS is_stale,
           ROW_NUMBER() OVER(PARTITION BY ih.instrument_id, ih.investment_account_id ORDER BY ih.as_of_date DESC) as rnk
         FROM investment_holdings ih
@@ -294,7 +305,8 @@ export class HoldingsService {
         JOIN users u ON u.id = a.owner_user_id
         JOIN securities s ON s.id = ih.instrument_id
         LEFT JOIN LATERAL (
-          SELECT close, price_date, is_stale
+          SELECT close, price_date, is_stale,
+                 COALESCE(sp.previous_close, (SELECT p2.close FROM security_prices p2 WHERE p2.security_id = sp.security_id AND p2.price_date < sp.price_date ORDER BY p2.price_date DESC LIMIT 1)) AS prev_close
           FROM security_prices sp
           WHERE sp.security_id = s.id
           ORDER BY price_date DESC
@@ -332,6 +344,7 @@ export class HoldingsService {
         total_invested: totalInvested,
         current_price: currentPrice,
         price_date: snap.price_date,
+        previous_close: snap.prev_close ?? null,
         is_stale: snap.is_stale,
         current_value: currentValue,
         unrealized_pnl: unrealizedPnL,
@@ -358,6 +371,72 @@ export class HoldingsService {
       }
     }
 
-    return holdings.sort((a, b) => b.current_value - a.current_value);
+    return withMovesAndWeights(holdings).sort((a, b) => b.current_value - a.current_value);
   }
+}
+
+const MAX_PRICE_AGE_DAYS = 5;
+
+/** Adds today's move and each holding's share of the total. A move needs a fresh price and a previous close. */
+export function withMovesAndWeights(holdings: SecurityHolding[], now = Date.now()): SecurityHolding[] {
+  const total = holdings.filter((h) => h.current_quantity > 0).reduce((t, h) => t + h.current_value, 0);
+  for (const h of holdings) {
+    const prev = h.previous_close;
+    const fresh = h.price_date ? now - new Date(h.price_date).getTime() <= MAX_PRICE_AGE_DAYS * 86_400_000 : false;
+    if (h.current_quantity > 0 && prev && prev > 0 && fresh && h.current_price > 0) {
+      h.day_change = h.current_quantity * (h.current_price - prev);
+      h.day_change_percent = ((h.current_price - prev) / prev) * 100;
+    } else {
+      h.day_change = null;
+      h.day_change_percent = null;
+    }
+    h.weight_percent = total > 0 && h.current_quantity > 0 ? (h.current_value / total) * 100 : 0;
+  }
+  return holdings;
+}
+
+export interface ConsolidatedHolding extends SecurityHolding { accounts: Array<{ account_id?: string; account_name?: string; owner_name?: string; quantity: number; value: number }>; account_count: number }
+
+/**
+ * One row per stock, adding up every account that holds it (for example the same stock bought through a bank-linked demat and
+ * through Angel One, or by two family members). Cost is added up, not averaged by row, so the average cost stays correct.
+ */
+export function consolidateHoldings(holdings: SecurityHolding[]): ConsolidatedHolding[] {
+  const groups = new Map<string, SecurityHolding[]>();
+  for (const h of holdings) {
+    const key = h.isin ? `isin:${h.isin}` : `sym:${String(h.symbol || '').toUpperCase().replace(/-(EQ|BE|BZ|SM|ST)$/i, '').replace(/\.(NS|BO)$/i, '')}`;
+    groups.set(key, [...(groups.get(key) || []), h]);
+  }
+  const out: ConsolidatedHolding[] = [];
+  for (const list of groups.values()) {
+    const open = list.filter((h) => h.current_quantity > 0);
+    const base = [...list].sort((a, b) => b.current_value - a.current_value)[0];
+    const qty = open.reduce((t, h) => t + h.current_quantity, 0);
+    const invested = open.reduce((t, h) => t + h.total_invested, 0);
+    const value = open.reduce((t, h) => t + h.current_value, 0);
+    const dayParts = open.filter((h) => h.day_change != null);
+    const dayChange = dayParts.length ? dayParts.reduce((t, h) => t + (h.day_change as number), 0) : null;
+    const prevValue = dayParts.reduce((t, h) => t + h.current_quantity * (h.previous_close as number), 0);
+    out.push({
+      ...base,
+      current_quantity: qty,
+      total_invested: invested,
+      average_cost: qty > 0 ? invested / qty : 0,
+      current_value: value,
+      unrealized_pnl: value - invested,
+      unrealized_pnl_percent: invested > 0 ? ((value - invested) / invested) * 100 : 0,
+      realized_pnl: list.reduce((t, h) => t + h.realized_pnl, 0),
+      total_dividends: list.reduce((t, h) => t + h.total_dividends, 0),
+      day_change: dayChange,
+      day_change_percent: dayChange != null && prevValue > 0 ? (dayChange / prevValue) * 100 : null,
+      weight_percent: open.reduce((t, h) => t + (h.weight_percent || 0), 0),
+      lots: open.flatMap((h) => h.lots || []),
+      account_id: open.length === 1 ? open[0].account_id : undefined,
+      account_name: open.length === 1 ? open[0].account_name : undefined,
+      owner_name: open.length === 1 ? open[0].owner_name : undefined,
+      accounts: open.map((h) => ({ account_id: h.account_id, account_name: h.account_name, owner_name: h.owner_name, quantity: h.current_quantity, value: h.current_value })),
+      account_count: open.length,
+    });
+  }
+  return out.sort((a, b) => b.current_value - a.current_value);
 }

@@ -434,6 +434,19 @@ describe('Holdings import', () => {
     expect(log.rows[0].status).toBe('FAILED');
     expect(log.rows[0].error).not.toContain(SECRETS.pin);
   });
+
+  it('shows an IPO allotment that is still unsettled, and links to a symbol-only security instead of duplicating it', async () => {
+    await pool.query(`DELETE FROM securities WHERE symbol = 'AOTEST3' AND isin IS NULL`);
+    await pool.query(`INSERT INTO securities (symbol, name, security_type, exchange, currency) VALUES ('AOTEST3', 'AOTEST3', 'STOCK', 'NSE', 'INR')`);
+    holdings = [rawHolding({ quantity: 25, averageprice: 110 }), rawHolding({ tradingsymbol: 'AOTEST3-EQ', isin: 'INEAOTEST003', quantity: 0, t1quantity: 20, averageprice: 90, ltp: 130, symboltoken: '9003' })];
+    const res = await request(app).post('/api/integrations/angelone/holdings/sync').set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ holdings: 2, includingUnsettled: 1, securitiesCreated: 0 });
+    const list = await holdingsApi();
+    expect(list.find((h) => h.symbol === 'AOTEST3')).toMatchObject({ current_quantity: 20, current_price: 130 });
+    expect((await pool.query(`SELECT COUNT(*)::int AS n FROM securities WHERE symbol = 'AOTEST3'`)).rows[0].n).toBe(1);
+    expect((await pool.query(`SELECT isin FROM securities WHERE symbol = 'AOTEST3'`)).rows[0].isin).toBe('INEAOTEST003');
+  });
 });
 
 describe('Price refresh through the default provider chain', () => {

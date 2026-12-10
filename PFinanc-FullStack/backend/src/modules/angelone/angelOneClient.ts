@@ -41,6 +41,8 @@ export interface RawHolding {
   isin: string;
   quantity: number;
   t1quantity?: number;
+  collateralquantity?: number;
+  authorisedquantity?: number;
   averageprice: number;
   ltp: number;
   close?: number;

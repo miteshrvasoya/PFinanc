@@ -27,6 +27,8 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
   const [error, setError] = useState<string | null>(null);
   const [summaryData, setSummaryData] = useState<any>(null);
   const [holdings, setHoldings] = useState<any[]>([]);
+  const [dataCheck, setDataCheck] = useState<any>(null);
+  const [fixing, setFixing] = useState(false);
 
   // Angel One: the refresh button pulls the latest holdings and prices into PFinanc, or explains how to connect.
   const [broker, setBroker] = useState<(BrokerStatus & { lastAt?: string | null; lastOk?: boolean }) | null>(null);
@@ -53,10 +55,12 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
     if (isRefresh) setRefreshing(true); else setLoading(true);
     setError(null);
     try {
-      const [sumRes, holdRes] = await Promise.all([
+      const [sumRes, holdRes, checkRes] = await Promise.all([
         apiClient.get('/api/investments/portfolio'),
-        apiClient.get('/api/investments/portfolio/holdings'),
+        apiClient.get('/api/investments/portfolio/holdings?group=security'),
+        apiClient.get('/api/investments/data-check').catch(() => null),
       ]);
+      setDataCheck(checkRes?.success ? checkRes.data : null);
       if (sumRes.success) setSummaryData(sumRes.data);
       if (holdRes.success) setHoldings(Array.isArray(holdRes.data) ? holdRes.data : []);
       if (!sumRes.success && !holdRes.success) setError('Could not load your portfolio.');
@@ -124,6 +128,23 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
     return { best: byGain[0], worst: byGain[byGain.length - 1] };
   }, [holdings]);
 
+  const fixDuplicates = useCallback(async () => {
+    setFixing(true);
+    try {
+      const res = await apiClient.post('/api/investments/data-check/fix', {});
+      const d = res?.data || {};
+      setSyncNote(res?.success
+        ? { kind: 'ok', text: d.merged ? `Merged ${d.merged} duplicate entr${d.merged === 1 ? 'y' : 'ies'}.` : 'Nothing to merge.' }
+        : { kind: 'error', text: 'Could not fix duplicates. Only the household owner or an admin can do this.' });
+      await fetchPortfolioData(true);
+    } catch {
+      setSyncNote({ kind: 'error', text: 'Could not fix duplicates. Only the household owner or an admin can do this.' });
+    } finally { setFixing(false); }
+  }, [fetchPortfolioData]);
+
+  const dayChange: number | null = summaryData?.summary?.dayChange ?? null;
+  const dayChangePct: number | null = summaryData?.summary?.dayChangePercent ?? null;
+  const reviewCount = (dataCheck?.sameStockInSeveralAccounts?.length || 0) + (dataCheck?.identicalTrades?.length || 0) + (dataCheck?.needsReview?.length || 0);
   const staleCount = holdings.filter(h => h.is_stale).length;
 
   const renderMover = (label: string, h: any, positive: boolean) => (
@@ -233,6 +254,12 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
               </View>
             </View>
 
+            {dayChange != null && (
+              <Text style={[styles.benchmarkMeta, { marginBottom: 10, color: dayChange >= 0 ? colors.primaryFixed : colors.errorContainer }]}>
+                {isPrivacyMasked ? 'Today ••••' : `Today ${dayChange >= 0 ? '+' : '-'}${formatCurrency(dayChange)}${dayChangePct != null ? ` (${getPercent(dayChangePct)})` : ''}`}
+              </Text>
+            )}
+
             <View style={styles.benchmarkRow}>
               <View style={styles.xirrRow}>
                 <Text style={styles.benchmarkLabel}>XIRR</Text>
@@ -243,6 +270,24 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
               <Text style={styles.benchmarkMeta}>{positions} Active Positions</Text>
             </View>
           </View>
+
+          {/* Data check */}
+          {dataCheck && (dataCheck.fixable > 0 || reviewCount > 0) && (
+            <View style={[styles.noteBanner, { backgroundColor: colors.surfaceContainerLow }]}>
+              <MaterialIcons name="rule" size={18} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.noteText}>
+                  {dataCheck.fixable > 0 ? `${dataCheck.fixable} duplicate stock entr${dataCheck.fixable === 1 ? 'y' : 'ies'} found. ` : ''}
+                  {reviewCount > 0 ? `${reviewCount} more need${reviewCount === 1 ? 's' : ''} a look (same stock in several accounts, or identical trades).` : ''}
+                </Text>
+                {dataCheck.fixable > 0 && (
+                  <Pressable onPress={fixDuplicates} disabled={fixing} style={{ marginTop: 6 }}>
+                    <Text style={styles.errorRetry}>{fixing ? 'Merging…' : 'Merge duplicates'}</Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          )}
 
           {/* Quick actions */}
           <View style={styles.actionsRow}>
@@ -379,6 +424,11 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
                         <Text style={[styles.holdingGain, { color: up ? colors.primaryContainer : colors.error }]}>
                           {getPercent(holding.unrealized_pnl_percent)}
                         </Text>
+                        {holding.day_change != null && !isPrivacyMasked && (
+                          <Text style={[styles.holdingMetaText, { color: holding.day_change >= 0 ? colors.primaryContainer : colors.error }]}>
+                            Today {holding.day_change >= 0 ? '+' : '-'}{formatCurrency(holding.day_change)}
+                          </Text>
+                        )}
                       </View>
                     </View>
                     {open && (
@@ -401,6 +451,25 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
                             {isPrivacyMasked ? '••••' : `${up ? '+' : '-'}${formatCurrency(holding.unrealized_pnl)}`}
                           </Text>
                         </View>
+                        {holding.day_change_percent != null && (
+                          <View style={styles.detailCell}>
+                            <Text style={styles.detailLabel}>Today</Text>
+                            <Text style={[styles.detailValue, { color: holding.day_change >= 0 ? colors.primaryContainer : colors.error }]}>
+                              {getPercent(holding.day_change_percent)}
+                            </Text>
+                          </View>
+                        )}
+                        {holding.weight_percent > 0 && (
+                          <View style={styles.detailCell}>
+                            <Text style={styles.detailLabel}>Of portfolio</Text>
+                            <Text style={styles.detailValue}>{holding.weight_percent.toFixed(1)}%</Text>
+                          </View>
+                        )}
+                        {holding.account_count > 1 && (
+                          <Text style={styles.detailFoot}>
+                            Held in {holding.account_count} accounts: {(holding.accounts || []).map((a: any) => `${a.owner_name || a.account_name || 'Account'} (${a.quantity})`).join(', ')}
+                          </Text>
+                        )}
                         {holding.security_type !== 'OTHER' && (
                           <View style={{ width: '100%' }}><PriceChart symbol={holding.symbol} /></View>
                         )}

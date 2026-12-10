@@ -30,7 +30,9 @@ All API endpoints return standard JSON responses with HTTP status codes and unif
 
 ## 4. Investments & Portfolio (Phase 2)
 * `GET /api/investments/portfolio` — Get comprehensive portfolio summary (Invested, Market Value, Realized P&L, Unrealized P&L, Asset Allocation, XIRR)
-* `GET /api/investments/portfolio/holdings` — List calculated holdings with FIFO average costs, current prices, and tax lot breakdown
+* `GET /api/investments/portfolio/holdings` — List calculated holdings with FIFO average costs, current prices, and tax lot breakdown. Each row also has `previous_close`, `day_change`, `day_change_percent` (null when there is no fresh price or previous close) and `weight_percent`. Add `?group=security` for one row per stock across all accounts (`accounts[]`, `account_count`).
+* `GET /api/investments/data-check` — Finds duplicate securities (fixable), the same stock in several accounts and identical trades (reported only)
+* `POST /api/investments/data-check/fix` — Owner/admin only. Merges duplicate securities (same cleaned symbol, never two different ISINs) and returns `{ merged, groups, failed }`. Also runs after every Angel One holdings sync
 * `GET /api/investments/portfolio/snapshots?range=6M` — Get historical portfolio trend snapshots
 * `GET /api/investments/securities/search?q=RELIANCE` — Search stocks, mutual funds, and ETFs by symbol, ISIN, or name
 * `GET /api/investments/securities/:id` — Get security details with price history
