@@ -184,3 +184,9 @@ Nothing is sent to the family automatically (the backend has no email or SMS ser
 | POST | `/api/households/:id/transfer-ownership` | owner | `{ member_id }`. The new owner takes over; the old owner becomes an admin. |
 
 **Switches** (`permissions`, all default on): `add_transactions`, `view_investments`, `use_ai`. Owners and admins always have all of them; a viewer can never add transactions. A switch that is off returns `403` with `error.code = PERMISSION_OFF`. Enforced on `/api/transactions` (writes), `/api/investments/*`, `/api/ai-advisor/*` and `/api/voice/*`.
+
+## Subscriptions and renewal reminders
+
+`GET /api/subscriptions` lists the subscriptions and autopays (found automatically from transactions, or added by hand) with `nextDue`, `daysUntil`, `lastCharged`, `remindDays`, price-change and leak warnings, and `remindChoices`. `POST /api/subscriptions` adds one, `PATCH /api/subscriptions/:id` edits, pauses or cancels it, `DELETE` removes it, `POST /api/subscriptions/dismiss` rejects a suggestion.
+
+**Reminders.** Each subscription has `remindDays` (0 to 14, default 3; 0 turns it off). When the next charge is within that many days, one in-app notification (`SUBSCRIPTION_RENEWAL`, linking to `subscriptions`) is filed per charge date. It is filed when the list is read and by a daily 09:00 IST job (`SUBSCRIPTIONS_SCHEDULER=false` turns the job off). The mobile app also schedules a local notification at 9 AM, `remindDays` before each charge, so it fires even if the server is not reachable that day.

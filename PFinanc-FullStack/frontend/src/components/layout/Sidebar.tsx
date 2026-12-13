@@ -14,7 +14,8 @@ import {
   PiggyBank,
   Settings,
   PlugZap,
-  Activity
+  Activity,
+  Repeat
 } from 'lucide-react';
 
 import Link from 'next/link';
@@ -34,6 +35,7 @@ export const Sidebar: React.FC<{ onQuickAction: () => void }> = ({ onQuickAction
   ];
 
   const secondaryNavItems = [
+    { id: 'subscriptions', href: '/subscriptions', label: 'Subscriptions', icon: <Repeat className="w-5 h-5" /> },
     { id: 'family', href: '/family', label: 'Family', icon: <Users className="w-5 h-5" /> },
     { id: 'analytics', href: '/analytics', label: 'Analytics', icon: <BarChart3 className="w-5 h-5" /> },
     { id: 'imports', href: '/imports', label: 'Imports', icon: <FileSpreadsheet className="w-5 h-5" /> },

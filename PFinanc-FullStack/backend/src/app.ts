@@ -26,6 +26,7 @@ import { angelOneRouter } from './modules/angelone/angelOne.routes.js';
 import { AngelOneScheduler } from './modules/angelone/angelOneScheduler.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
 import { subscriptionsRouter } from './modules/subscriptions/subscriptions.routes.js';
+import { SubscriptionsScheduler } from './modules/subscriptions/subscriptions.scheduler.js';
 import { voiceRouter } from './modules/voice/voice.routes.js';
 import { legacyRouter } from './modules/legacy/legacy.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
@@ -120,6 +121,7 @@ if (process.env.NODE_ENV !== 'test') {
         AngelOneScheduler.start();
         SignalsScheduler.start();
         ReportsScheduler.start();
+        SubscriptionsScheduler.start();
       });
     } catch (err) {
       console.error('Failed to initialize database on startup:', err);

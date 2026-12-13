@@ -1,6 +1,7 @@
 import { QueryHelper } from '../../database/queryHelper.js';
 import { accessibleAccountSql, assertAccountInHousehold } from '../../middleware/rbac.js';
 import { toLocalDateString } from '../../utils/date.js';
+import { REMIND_CHOICES, daysUntil, reminderText, remindersDue } from './reminders.js';
 import { Cycle, Detected, PayMethod, SubLite, addCycle, detectSubscriptions, findLeaks, groupByMerchant, merchantKey, nextOnOrAfter, toDay, totals, yearlyEquivalent } from './detect.js';
 
 const CYCLES: Cycle[] = ['WEEKLY', 'MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY'];
@@ -13,7 +14,7 @@ const ymd = (v: unknown) => (typeof v === 'string' ? v.slice(0, 10) : null);
 
 interface Row {
   id: string; name: string; merchant_key: string; amount: string; cycle: Cycle; next_due: string | null; payment_method: PayMethod;
-  category: string | null; source: 'MANUAL' | 'DETECTED'; status: string; notes: string | null; account_id: string | null;
+  category: string | null; source: 'MANUAL' | 'DETECTED'; status: string; notes: string | null; account_id: string | null; remind_days: number;
 }
 
 export class SubscriptionsService {
@@ -33,7 +34,7 @@ export class SubscriptionsService {
 
   private static async savedRows(householdId: string, userId: string) {
     return QueryHelper.query<Row>(
-      `SELECT id, name, merchant_key, amount::float::text AS amount, cycle, to_char(next_due, 'YYYY-MM-DD') AS next_due, payment_method, category, source, status, notes, account_id
+      `SELECT id, name, merchant_key, amount::float::text AS amount, cycle, to_char(next_due, 'YYYY-MM-DD') AS next_due, payment_method, category, source, status, notes, account_id, remind_days
        FROM subscriptions WHERE household_id = $1 AND user_id = $2 ORDER BY created_at`,
       [householdId, userId]
     );
@@ -89,6 +90,7 @@ export class SubscriptionsService {
       subscriptions.push({
         id: r.id, name: r.name, amount, cycle: r.cycle, paymentMethod: r.payment_method, category: r.category, source: r.source,
         status: r.status, notes: r.notes, accountId: r.account_id, nextDue, lastCharged, previousAmount,
+        remindDays: r.remind_days, daysUntil: r.status === 'ACTIVE' && nextDue ? daysUntil(nextDue, now) : null,
         yearlyCost: Math.round(yearlyEquivalent(amount, r.cycle)),
       });
     }
@@ -101,7 +103,10 @@ export class SubscriptionsService {
       .sort((a, b) => a.nextDue!.localeCompare(b.nextDue!))
       .map((s) => ({ id: s.id, name: s.name, amount: s.amount, dueOn: s.nextDue }));
 
-    return { subscriptions, suggestions, leaks: findLeaks(lite, now), upcoming, totals: totals(subscriptions) };
+    // Reading the list also files any renewal reminder that has come due (once per charge).
+    await this.sendDueReminders(householdId, userId, subscriptions, now).catch((e) => console.warn('[subscriptions] reminders failed:', (e as Error).message));
+
+    return { subscriptions, suggestions, leaks: findLeaks(lite, now), upcoming, totals: totals(subscriptions), remindChoices: REMIND_CHOICES };
   }
 
   private static clean(input: any, partial = false) {
@@ -134,6 +139,11 @@ export class SubscriptionsService {
       if (!STATUSES.includes(input.status)) throw bad('INVALID_STATUS', `Status must be one of ${STATUSES.join(', ')}.`);
       out.status = input.status;
     }
+    if (input.remindDays !== undefined) {
+      const d = Number(input.remindDays);
+      if (!Number.isInteger(d) || d < 0 || d > 14) throw bad('INVALID_REMINDER', 'Choose how many days before (0 to 14). Use 0 to turn the reminder off.');
+      out.remind_days = d;
+    }
     if (input.notes !== undefined) out.notes = input.notes ? String(input.notes).slice(0, 1000) : null;
     if (input.category !== undefined) out.category = input.category ? String(input.category).slice(0, 40) : null;
     return out;
@@ -157,11 +167,31 @@ export class SubscriptionsService {
       return { id: existing.id };
     }
     const row = await QueryHelper.queryOne<{ id: string }>(
-      `INSERT INTO subscriptions (household_id, user_id, merchant_key, account_id, name, amount, cycle, next_due, payment_method, category, source, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-      [householdId, userId, key, input.accountId || null, f.name, f.amount, f.cycle, f.next_due ?? null, f.payment_method ?? 'OTHER', f.category ?? null, source, f.notes ?? null]
+      `INSERT INTO subscriptions (household_id, user_id, merchant_key, account_id, name, amount, cycle, next_due, payment_method, category, source, notes, remind_days)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      [householdId, userId, key, input.accountId || null, f.name, f.amount, f.cycle, f.next_due ?? null, f.payment_method ?? 'OTHER', f.category ?? null, source, f.notes ?? null, f.remind_days ?? 3]
     );
     return { id: row!.id };
+  }
+
+  /**
+   * Files an in-app notification for each active subscription whose charge is within its reminder window.
+   * The reminders table makes it once per charge date, so opening the app or the daily job never repeats it.
+   */
+  static async sendDueReminders(householdId: string, userId: string, subs: Array<{ id: string; name: string; amount: number; status: string; nextDue: string | null; remindDays: number; paymentMethod?: string }>, today = toLocalDateString()) {
+    let sent = 0;
+    for (const s of remindersDue(subs, today)) {
+      const first = await QueryHelper.queryOne<{ subscription_id: string }>(
+        `INSERT INTO subscription_reminders (subscription_id, due_date) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING subscription_id`, [s.id, s.nextDue]);
+      if (!first) continue;
+      const t = reminderText(s);
+      await QueryHelper.query(
+        `INSERT INTO ai_advisor_notifications (user_id, household_id, title, body, type) VALUES ($1, $2, $3, $4, 'SUBSCRIPTION_RENEWAL')`,
+        [userId, householdId, t.title, t.body]
+      );
+      sent++;
+    }
+    return sent;
   }
 
   private static async owned(id: string, householdId: string, userId: string) {

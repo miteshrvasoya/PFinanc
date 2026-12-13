@@ -22,7 +22,7 @@ const idOf = (req: Request) => {
 /** Where tapping a notification should go. */
 const LINK: Record<string, string> = {
   AI_REPORT_READY: 'advisor', AI_RUN_FAILED: 'advisor',
-  REPORT_WEEKLY: 'reports', REPORT_MONTHLY: 'reports',
+  REPORT_WEEKLY: 'reports', REPORT_MONTHLY: 'reports', SUBSCRIPTION_RENEWAL: 'subscriptions',
 };
 
 notificationsRouter.get('/', wrap(async (req) => {

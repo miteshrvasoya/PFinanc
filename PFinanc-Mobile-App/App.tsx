@@ -36,6 +36,7 @@ import { SubscriptionsScreen } from './src/screens/SubscriptionsScreen';
 import { LegacyScreen } from './src/screens/LegacyScreen';
 import { apiClient } from './src/api/client';
 import { syncLegacyReminders } from './src/background/legacyReminders';
+import { syncSubscriptionReminders } from './src/background/subscriptionReminders';
 import * as Notifications from 'expo-notifications';
 import { loadSettings } from './src/background/autoScanSettings';
 import { syncBackgroundRegistration } from './src/background/smsTask';
@@ -132,6 +133,7 @@ const MainNavigator = () => {
       if (data?.screen === 'smsReview') navigateRef.current('smsReview');
       else if (data?.screen === 'reports') navigateRef.current('reports', { filter: data?.kind });
       else if (data?.screen === 'legacy') navigateRef.current('legacy');
+      else if (data?.screen === 'subscriptions') navigateRef.current('subscriptions');
     };
     (async () => {
       try {
@@ -148,6 +150,12 @@ const MainNavigator = () => {
   useEffect(() => {
     if (!signedIn) return;
     apiClient.post('/api/legacy/switch/check-in', {}).then((r: any) => syncLegacyReminders(r?.data)).catch(() => undefined);
+  }, [signedIn]);
+
+  // Keep the renewal reminders for subscriptions and autopays current whenever the app opens.
+  useEffect(() => {
+    if (!signedIn) return;
+    apiClient.get('/api/subscriptions').then((r: any) => syncSubscriptionReminders(r?.data?.subscriptions)).catch(() => undefined);
   }, [signedIn]);
 
   const lastBackAt = useRef(0);

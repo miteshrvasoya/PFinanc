@@ -5,14 +5,17 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { apiClient } from '../api/client';
 import { inr } from '../utils/money';
+import { syncSubscriptionReminders } from '../background/subscriptionReminders';
 
 type Cycle = 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'YEARLY';
 type Method = 'UPI' | 'CARD' | 'AUTOPAY' | 'OTHER';
-interface Sub { id: string; name: string; amount: number; cycle: Cycle; paymentMethod: Method; category: string | null; source: 'MANUAL' | 'DETECTED'; status: 'ACTIVE' | 'PAUSED' | 'CANCELLED'; nextDue: string | null; lastCharged: string | null; previousAmount: number | null; yearlyCost: number; notes: string | null }
+interface Sub { id: string; name: string; amount: number; cycle: Cycle; paymentMethod: Method; category: string | null; source: 'MANUAL' | 'DETECTED'; status: 'ACTIVE' | 'PAUSED' | 'CANCELLED'; nextDue: string | null; lastCharged: string | null; previousAmount: number | null; yearlyCost: number; notes: string | null; remindDays: number; daysUntil: number | null }
 interface Suggestion { key: string; name: string; amount: number; cycle: Cycle; paymentMethod: Method; occurrences: number; lastCharged: string; nextDue: string; confidence: 'high' | 'medium' }
 interface Leak { kind: string; severity: 'info' | 'watch'; title: string; detail: string; subscriptionIds: string[]; yearlyImpact: number | null }
 interface Overview { subscriptions: Sub[]; suggestions: Suggestion[]; leaks: Leak[]; upcoming: Array<{ id: string; name: string; amount: number; dueOn: string }>; totals: { activeCount: number; monthly: number; yearly: number } }
 
+const REMIND: Array<[number, string]> = [[0, 'Off'], [1, '1 day'], [3, '3 days'], [5, '5 days'], [7, '7 days']];
+const dueText = (d: number | null) => (d == null ? '' : d < 0 ? 'overdue' : d === 0 ? 'due today' : d === 1 ? 'due tomorrow' : `in ${d} days`);
 const CYCLES: Array<[Cycle, string]> = [['WEEKLY', 'Weekly'], ['MONTHLY', 'Monthly'], ['QUARTERLY', 'Every 3 months'], ['HALF_YEARLY', 'Every 6 months'], ['YEARLY', 'Yearly']];
 const METHODS: Array<[Method, string]> = [['UPI', 'UPI'], ['CARD', 'Card'], ['AUTOPAY', 'Bank autopay'], ['OTHER', 'Other']];
 const cycleLabel = (c: Cycle) => CYCLES.find((x) => x[0] === c)![1].toLowerCase();
@@ -28,12 +31,12 @@ export const SubscriptionsScreen: React.FC<{ onBack: () => void }> = ({ onBack }
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
   const [confirmId, setConfirmId] = useState('');
-  const [form, setForm] = useState<null | { id?: string; name: string; amount: string; cycle: Cycle; method: Method; nextDue: string; error: string; saving: boolean }>(null);
+  const [form, setForm] = useState<null | { id?: string; name: string; amount: string; cycle: Cycle; method: Method; nextDue: string; remindDays: number; error: string; saving: boolean }>(null);
 
   const load = useCallback(async (soft = false) => {
     if (!soft) setLoading(true);
     setError('');
-    try { setData((await apiClient.get('/api/subscriptions')).data); }
+    try { const d = (await apiClient.get('/api/subscriptions')).data; setData(d); syncSubscriptionReminders(d?.subscriptions); }
     catch (e: any) { setError(e?.message || 'Could not load your subscriptions.'); }
     finally { setLoading(false); setRefreshing(false); }
   }, []);
@@ -52,7 +55,7 @@ export const SubscriptionsScreen: React.FC<{ onBack: () => void }> = ({ onBack }
     if (form.nextDue.trim() && !isDate(form.nextDue.trim())) return setForm({ ...form, error: 'Use the date format 2026-12-31, or leave it empty.' });
     setForm({ ...form, error: '', saving: true });
     try {
-      const body = { name: form.name.trim(), amount, cycle: form.cycle, paymentMethod: form.method, nextDue: form.nextDue.trim() || null };
+      const body = { name: form.name.trim(), amount, cycle: form.cycle, paymentMethod: form.method, nextDue: form.nextDue.trim() || null, remindDays: form.remindDays };
       if (form.id) await apiClient.patch(`/api/subscriptions/${form.id}`, body); else await apiClient.post('/api/subscriptions', body);
       setForm(null); await load(true);
     } catch (e: any) { setForm((f) => (f ? { ...f, saving: false, error: e?.message || 'Could not save.' } : f)); }
@@ -82,8 +85,9 @@ export const SubscriptionsScreen: React.FC<{ onBack: () => void }> = ({ onBack }
           </View>
         </View>
         <Text style={s.muted}>
-          {x.status === 'ACTIVE' ? `Next: ${shortDate(x.nextDue)}` : x.status === 'PAUSED' ? 'Paused' : 'Cancelled'}{x.lastCharged ? ` · last charged ${shortDate(x.lastCharged)}` : ''}
+          {x.status === 'ACTIVE' ? `Next: ${shortDate(x.nextDue)}${x.daysUntil != null ? ` (${dueText(x.daysUntil)})` : ''}` : x.status === 'PAUSED' ? 'Paused' : 'Cancelled'}{x.lastCharged ? ` · last charged ${shortDate(x.lastCharged)}` : ''}
         </Text>
+        {x.status === 'ACTIVE' && <Text style={s.muted}>{x.remindDays > 0 ? `Reminder ${x.remindDays} day${x.remindDays === 1 ? '' : 's'} before` : 'No reminder'}</Text>}
         {confirmId === x.id ? (
           <View style={s.rowBetween}>
             <Text style={[s.muted, { flex: 1 }]}>{x.source === 'DETECTED' ? 'Remove it from your list?' : 'Delete this subscription?'}</Text>
@@ -92,7 +96,7 @@ export const SubscriptionsScreen: React.FC<{ onBack: () => void }> = ({ onBack }
           </View>
         ) : (
           <View style={s.actions}>
-            <Pressable style={s.ghost} onPress={() => setForm({ id: x.id, name: x.name, amount: String(x.amount), cycle: x.cycle, method: x.paymentMethod, nextDue: x.nextDue ?? '', error: '', saving: false })}><Text style={s.ghostText}>Edit</Text></Pressable>
+            <Pressable style={s.ghost} onPress={() => setForm({ id: x.id, name: x.name, amount: String(x.amount), cycle: x.cycle, method: x.paymentMethod, nextDue: x.nextDue ?? '', remindDays: x.remindDays ?? 3, error: '', saving: false })}><Text style={s.ghostText}>Edit</Text></Pressable>
             {x.status === 'ACTIVE'
               ? <>
                   <Pressable style={s.ghost} onPress={() => act(x.id, () => apiClient.patch(`/api/subscriptions/${x.id}`, { status: 'PAUSED' }))}><Text style={s.ghostText}>Pause</Text></Pressable>
@@ -113,7 +117,7 @@ export const SubscriptionsScreen: React.FC<{ onBack: () => void }> = ({ onBack }
         <Pressable onPress={onBack} hitSlop={10} accessibilityLabel="Back"><MaterialIcons name="arrow-back" size={24} color={colors.onSurface} /></Pressable>
         <Text style={s.title}>Subscriptions</Text>
         <View style={{ flex: 1 }} />
-        <Pressable onPress={() => setForm({ name: '', amount: '', cycle: 'MONTHLY', method: 'UPI', nextDue: '', error: '', saving: false })} style={s.addBtn} accessibilityLabel="Add a subscription">
+        <Pressable onPress={() => setForm({ name: '', amount: '', cycle: 'MONTHLY', method: 'UPI', nextDue: '', remindDays: 3, error: '', saving: false })} style={s.addBtn} accessibilityLabel="Add a subscription">
           <MaterialIcons name="add" size={18} color={colors.onPrimary} /><Text style={s.addText}>Add</Text>
         </Pressable>
       </View>
@@ -201,6 +205,8 @@ export const SubscriptionsScreen: React.FC<{ onBack: () => void }> = ({ onBack }
             <Text style={s.label}>Paid through</Text>
             <View style={s.chips}>{METHODS.map(([k, l]) => <Pressable key={k} onPress={() => setForm({ ...form, method: k })} style={[s.chip, form.method === k && s.chipOn]}><Text style={[s.chipText, form.method === k && { color: colors.onPrimary }]}>{l}</Text></Pressable>)}</View>
             <TextInput style={s.input} placeholder="Next charge date (optional, 2026-12-31)" placeholderTextColor={colors.outline} value={form.nextDue} onChangeText={(v) => setForm({ ...form, nextDue: v, error: '' })} autoCapitalize="none" />
+            <Text style={s.label}>Remind me before it is charged</Text>
+            <View style={s.chips}>{REMIND.map(([d, l]) => <Pressable key={d} onPress={() => setForm({ ...form, remindDays: d })} style={[s.chip, form.remindDays === d && s.chipOn]}><Text style={[s.chipText, form.remindDays === d && { color: colors.onPrimary }]}>{l}</Text></Pressable>)}</View>
             {!!form.error && <Text style={{ color: colors.error, fontSize: 12.5 }}>{form.error}</Text>}
             <View style={s.actions}>
               <Pressable style={[s.ghost, { flex: 1, alignItems: 'center' }]} onPress={() => setForm(null)} disabled={form.saving}><Text style={s.ghostText}>Cancel</Text></Pressable>

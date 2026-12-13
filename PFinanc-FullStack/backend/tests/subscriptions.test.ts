@@ -175,3 +175,60 @@ describe('subscriptions API', () => {
     expect((await request(app).get('/api/subscriptions')).status).toBe(401);
   });
 });
+
+// ── renewal reminders ────────────────────────────────────────────────────────
+import { remindersDue, reminderText, whenWord } from '../src/modules/subscriptions/reminders.js';
+import { toLocalDateString } from '../src/utils/date.js';
+
+describe('reminder rules', () => {
+  const s = (o: any) => ({ id: 'x', name: 'Netflix', amount: 649, status: 'ACTIVE', nextDue: '2026-12-15', remindDays: 3, paymentMethod: 'UPI', ...o });
+  it('reminds inside the window and not before, after, or when off', () => {
+    expect(remindersDue([s({})], '2026-12-12')).toHaveLength(1);   // 3 days before
+    expect(remindersDue([s({})], '2026-12-15')).toHaveLength(1);   // on the day
+    expect(remindersDue([s({})], '2026-12-11')).toHaveLength(0);   // 4 days before, window is 3
+    expect(remindersDue([s({ remindDays: 5 })], '2026-12-11')).toHaveLength(1);
+    expect(remindersDue([s({})], '2026-12-16')).toHaveLength(0);   // already passed
+    expect(remindersDue([s({ remindDays: 0 })], '2026-12-14')).toHaveLength(0);
+    expect(remindersDue([s({ status: 'PAUSED' }), s({ nextDue: null })], '2026-12-14')).toHaveLength(0);
+  });
+  it('words the message plainly', () => {
+    expect(whenWord(0)).toBe('today'); expect(whenWord(1)).toBe('tomorrow'); expect(whenWord(5)).toBe('in 5 days');
+    expect(reminderText({ name: 'Netflix', amount: 649, inDays: 3, paymentMethod: 'UPI' })).toEqual({
+      title: 'Netflix renews in 3 days',
+      body: '₹649 will be charged in 3 days (UPI autopay). Keep the balance ready, or cancel it now if you no longer need it.',
+    });
+  });
+});
+
+describe('renewal reminders on real data', () => {
+  const inDays = (n: number) => { const d = new Date(`${toLocalDateString()}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const notes = async () => (await request(app).get('/api/notifications').set(h())).body.data.filter((n: any) => /renews/.test(n.title));
+
+  it('files one reminder when a charge comes within its window, and never repeats it', async () => {
+    const add = await api('post', '', { name: 'Spotify Duo', amount: 179, cycle: 'MONTHLY', nextDue: inDays(4), paymentMethod: 'UPI', remindDays: 5 });
+    expect(add.status).toBe(201);
+    const first = await api('get', '');
+    expect(first.body.data.subscriptions.find((x: any) => x.name === 'Spotify Duo')).toMatchObject({ remindDays: 5, daysUntil: 4 });
+    expect(first.body.data.remindChoices).toEqual([0, 1, 3, 5, 7, 14]);
+    await api('get', ''); await api('get', '');
+    const n = (await notes()).filter((x: any) => x.title.startsWith('Spotify Duo'));
+    expect(n).toHaveLength(1);
+    expect(n[0]).toMatchObject({ title: 'Spotify Duo renews in 4 days', link_type: 'subscriptions' });
+    expect(n[0].message).toContain('₹179');
+  });
+  it('does not remind early, or when the reminder is off', async () => {
+    await api('post', '', { name: 'Far Away TV', amount: 300, nextDue: inDays(20), remindDays: 3 });
+    await api('post', '', { name: 'Silent Plan', amount: 100, nextDue: inDays(1), remindDays: 0 });
+    await api('get', '');
+    const titles = (await notes()).map((x: any) => x.title);
+    expect(titles.some((t: string) => t.startsWith('Far Away TV'))).toBe(false);
+    expect(titles.some((t: string) => t.startsWith('Silent Plan'))).toBe(false);
+  });
+  it('changing the reminder days works and bad values are rejected', async () => {
+    const id = (await api('get', '')).body.data.subscriptions.find((x: any) => x.name === 'Far Away TV').id;
+    expect((await api('patch', `/${id}`, { remindDays: 14 })).status).toBe(200);
+    expect((await api('get', '')).body.data.subscriptions.find((x: any) => x.id === id).remindDays).toBe(14);
+    expect((await api('patch', `/${id}`, { remindDays: 30 })).status).toBe(400);
+    expect((await api('patch', `/${id}`, { remindDays: 2.5 })).status).toBe(400);
+  });
+});

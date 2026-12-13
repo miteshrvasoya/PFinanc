@@ -413,6 +413,13 @@ class ApiClient {
     });
   }
 
+  // Subscriptions & autopays
+  async getSubscriptions() { return this.request('/subscriptions'); }
+  async addSubscription(data: Record<string, unknown>) { return this.request('/subscriptions', { method: 'POST', body: JSON.stringify(data) }); }
+  async updateSubscription(id: string, data: Record<string, unknown>) { return this.request(`/subscriptions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }); }
+  async removeSubscription(id: string) { return this.request(`/subscriptions/${id}`, { method: 'DELETE' }); }
+  async dismissSubscriptionSuggestion(data: Record<string, unknown>) { return this.request('/subscriptions/dismiss', { method: 'POST', body: JSON.stringify(data) }); }
+
   // Family Invitations
   async getInvitations() {
     return this.request('/invitations');
