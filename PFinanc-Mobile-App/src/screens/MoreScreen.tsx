@@ -357,6 +357,45 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
               <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
             </Pressable>
             <View style={styles.divider} />
+            <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('calendar')}>
+              <View style={styles.moduleItemLeft}>
+                <View style={styles.moduleIconBox}>
+                  <MaterialIcons name="event" size={22} color={colors.primaryContainer} />
+                </View>
+                <View>
+                  <Text style={styles.moduleItemTitle}>Money Calendar</Text>
+                  <Text style={styles.moduleItemDesc}>Upcoming bills, EMIs, premiums and a health score</Text>
+                </View>
+              </View>
+              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('goals')}>
+              <View style={styles.moduleItemLeft}>
+                <View style={styles.moduleIconBox}>
+                  <MaterialIcons name="savings" size={22} color={colors.primaryContainer} />
+                </View>
+                <View>
+                  <Text style={styles.moduleItemTitle}>Savings Goals</Text>
+                  <Text style={styles.moduleItemDesc}>Targets, progress and how much to save</Text>
+                </View>
+              </View>
+              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('insurance')}>
+              <View style={styles.moduleItemLeft}>
+                <View style={styles.moduleIconBox}>
+                  <MaterialIcons name="health-and-safety" size={22} color={colors.primaryContainer} />
+                </View>
+                <View>
+                  <Text style={styles.moduleItemTitle}>Insurance</Text>
+                  <Text style={styles.moduleItemDesc}>Policies, premiums and cover</Text>
+                </View>
+              </View>
+              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            </Pressable>
+            <View style={styles.divider} />
             <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('metals')}>
               <View style={styles.moduleItemLeft}>
                 <View style={styles.moduleIconBox}>

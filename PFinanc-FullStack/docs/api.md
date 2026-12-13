@@ -190,3 +190,24 @@ Nothing is sent to the family automatically (the backend has no email or SMS ser
 `GET /api/subscriptions` lists the subscriptions and autopays (found automatically from transactions, or added by hand) with `nextDue`, `daysUntil`, `lastCharged`, `remindDays`, price-change and leak warnings, and `remindChoices`. `POST /api/subscriptions` adds one, `PATCH /api/subscriptions/:id` edits, pauses or cancels it, `DELETE` removes it, `POST /api/subscriptions/dismiss` rejects a suggestion.
 
 **Reminders.** Each subscription has `remindDays` (0 to 14, default 3; 0 turns it off). When the next charge is within that many days, one in-app notification (`SUBSCRIPTION_RENEWAL`, linking to `subscriptions`) is filed per charge date. It is filed when the list is read and by a daily 09:00 IST job (`SUBSCRIPTIONS_SCHEDULER=false` turns the job off). The mobile app also schedules a local notification at 9 AM, `remindDays` before each charge, so it fires even if the server is not reachable that day.
+
+## Planning: insurance, goals, cards, calendar, health score
+
+All routes need a signed-in household member. Viewers can read but not write (`403`).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/insurance` | `{ policies[], totals{activeCount, yearlyPremium, lifeCover, healthCover} }`. Each policy has `daysUntilPremium` and `yearlyPremium`. Policy numbers are stored masked (last 4). |
+| POST | `/api/insurance` | `{ policyType (TERM/LIFE/HEALTH/MOTOR/HOME/TRAVEL/OTHER), insurer, premiumAmount, premiumCycle (MONTHLY/QUARTERLY/HALF_YEARLY/YEARLY/SINGLE), sumAssured?, nextPremiumDate?, endDate?, nominee?, policyName?, policyNumber?, remindDays? (0–30, default 7), notes? }` |
+| PATCH / DELETE | `/api/insurance/:id` | Edit (also `status`: ACTIVE/LAPSED/MATURED/CLOSED) or remove. |
+| POST | `/api/insurance/:id/paid` | Moves `nextPremiumDate` forward one cycle (a one-time policy clears it). |
+| GET / POST | `/api/goals` | `{ goals[], totals }`. Goal: `{ name, targetAmount, targetDate?, startingAmount? }`. Each goal returns `saved`, `remaining`, `percent`, `neededPerMonth`, `projectedDate` and `pace` (ACHIEVED/ON_TRACK/BEHIND/NOT_STARTED/NO_DEADLINE), where pace uses the last 90 days of contributions. |
+| PATCH / DELETE | `/api/goals/:id` | Edit (also `status`: ACTIVE/PAUSED/CANCELLED) or remove. |
+| GET / POST | `/api/goals/:id/contributions` | `{ amount, note?, contributedOn? }`. A negative amount is a withdrawal and cannot exceed what is saved. |
+| DELETE | `/api/goals/:id/contributions/:cid` | Undo a contribution. |
+| GET | `/api/cards` | Credit-card accounts with `outstanding` (from the ledger), `creditLimit`, `utilization`, `utilizationLevel` (GOOD ≤30%, WATCH ≤60%, HIGH), `nextStatement`, `nextDue`, `daysUntilDue`. |
+| PUT | `/api/cards/:accountId` | `{ creditLimit?, statementDay?, dueDay?, remindDays? (0–14) }`. |
+| GET | `/api/calendar?days=45` | Everything due or expected (max 365 days; unpaid items up to 30 days overdue stay on top): subscriptions, loan EMIs (lent loans count as incoming), rent paid/received, insurance premiums, card bills, FD maturities. `{ items[{kind, title, amount, direction OUT/IN, date, daysUntil, overdue, remindDays}], totals{out, in, overdue} }`. Reading it files due reminders. |
+| GET | `/api/health-score` | `{ overall (0–100 or null), grade, parts[{key, label, weight, score, value, tip}] }` from savings rate, emergency fund months, loan burden and insurance cover over the last 90 days. Parts that cannot be measured are left out of the average. |
+
+**Reminders.** One `DUE_REMINDER` notification (links to `calendar`) is filed per person per item per due date, once the date is within the item's `remindDays` (insurance and cards: their own setting; loans and rent: 3 days; FD maturity: 7 days; subscriptions keep their own reminders). It is filed when the calendar is read and by a daily 09:10 IST job (`PLANNING_SCHEDULER=false` turns the job off). The mobile app also schedules local notifications at 9 AM for the same items.

@@ -33,6 +33,8 @@ import { SignalsScreen } from './src/screens/SignalsScreen';
 import { MetalsScreen } from './src/screens/MetalsScreen';
 import { ReportsScreen } from './src/screens/ReportsScreen';
 import { SubscriptionsScreen } from './src/screens/SubscriptionsScreen';
+import { GoalsScreen, InsuranceScreen, CalendarScreen } from './src/screens/PlanningScreens';
+import { syncDueReminders } from './src/background/dueReminders';
 import { LegacyScreen } from './src/screens/LegacyScreen';
 import { apiClient } from './src/api/client';
 import { syncLegacyReminders } from './src/background/legacyReminders';
@@ -134,6 +136,7 @@ const MainNavigator = () => {
       else if (data?.screen === 'reports') navigateRef.current('reports', { filter: data?.kind });
       else if (data?.screen === 'legacy') navigateRef.current('legacy');
       else if (data?.screen === 'subscriptions') navigateRef.current('subscriptions');
+      else if (data?.screen === 'calendar') navigateRef.current('calendar');
     };
     (async () => {
       try {
@@ -156,6 +159,7 @@ const MainNavigator = () => {
   useEffect(() => {
     if (!signedIn) return;
     apiClient.get('/api/subscriptions').then((r: any) => syncSubscriptionReminders(r?.data?.subscriptions)).catch(() => undefined);
+    apiClient.get('/api/calendar?days=45').then((r: any) => syncDueReminders(r?.data?.items)).catch(() => undefined);
   }, [signedIn]);
 
   const lastBackAt = useRef(0);
@@ -213,6 +217,9 @@ const MainNavigator = () => {
       {activeScreen === 'reports' && <ReportsScreen onBack={goBack} onNavigate={navigate} initialKind={reportsKind} />}
       {activeScreen === 'legacy' && <LegacyScreen onBack={goBack} />}
       {activeScreen === 'subscriptions' && <SubscriptionsScreen onBack={goBack} />}
+      {activeScreen === 'goals' && <GoalsScreen onBack={goBack} />}
+      {activeScreen === 'insurance' && <InsuranceScreen onBack={goBack} />}
+      {activeScreen === 'calendar' && <CalendarScreen onBack={goBack} />}
       {activeScreen === 'metals' && <MetalsScreen onBack={goBack} />}
       {activeScreen === 'signals' && <SignalsScreen onBack={goBack} />}
       {activeScreen === 'angelone' && <AngelOneScreen onBack={goBack} />}

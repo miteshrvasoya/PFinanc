@@ -27,6 +27,8 @@ import { AngelOneScheduler } from './modules/angelone/angelOneScheduler.js';
 import { reportsRouter } from './modules/reports/reports.routes.js';
 import { subscriptionsRouter } from './modules/subscriptions/subscriptions.routes.js';
 import { SubscriptionsScheduler } from './modules/subscriptions/subscriptions.scheduler.js';
+import { insuranceRouter, goalsRouter, cardsRouter, calendarRouter, healthRouter } from './modules/planning/planning.routes.js';
+import { PlanningScheduler } from './modules/planning/planning.scheduler.js';
 import { voiceRouter } from './modules/voice/voice.routes.js';
 import { legacyRouter } from './modules/legacy/legacy.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
@@ -94,6 +96,11 @@ app.use('/api/signals', signalsRouter);
 app.use('/api/reports', reportsRouter);
 app.use('/api/subscriptions', subscriptionsRouter);
 app.use('/api/voice', voiceRouter);
+app.use('/api/insurance', insuranceRouter);
+app.use('/api/goals', goalsRouter);
+app.use('/api/cards', cardsRouter);
+app.use('/api/calendar', calendarRouter);
+app.use('/api/health-score', healthRouter);
 app.use('/api/legacy', legacyRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/watchlist', watchlistRouter);
@@ -122,6 +129,7 @@ if (process.env.NODE_ENV !== 'test') {
         SignalsScheduler.start();
         ReportsScheduler.start();
         SubscriptionsScheduler.start();
+        PlanningScheduler.start();
       });
     } catch (err) {
       console.error('Failed to initialize database on startup:', err);

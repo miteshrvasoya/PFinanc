@@ -124,6 +124,9 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({ onBack
       case 'subscriptions':
         onNavigate('subscriptions');
         break;
+      case 'calendar':
+        onNavigate('calendar');
+        break;
       default:
         break;
     }
@@ -260,7 +263,8 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({ onBack
                            notif.link_type === 'budgets' ? 'View Budgets' :
                            notif.link_type === 'smsReview' ? 'Review SMS' :
                            notif.link_type === 'accounts' ? 'View Accounts' :
-                           notif.link_type === 'subscriptions' ? 'View Subscriptions' : 'View'}
+                           notif.link_type === 'subscriptions' ? 'View Subscriptions' :
+                           notif.link_type === 'calendar' ? 'View Calendar' : 'View'}
                         </Text>
                       </View>
                     )}

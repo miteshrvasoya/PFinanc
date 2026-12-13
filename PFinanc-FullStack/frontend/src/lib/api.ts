@@ -418,6 +418,21 @@ class ApiClient {
   async addSubscription(data: Record<string, unknown>) { return this.request('/subscriptions', { method: 'POST', body: JSON.stringify(data) }); }
   async updateSubscription(id: string, data: Record<string, unknown>) { return this.request(`/subscriptions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }); }
   async removeSubscription(id: string) { return this.request(`/subscriptions/${id}`, { method: 'DELETE' }); }
+  // Planning: goals, insurance, cards, calendar, health score
+  async getGoals() { return this.request('/goals'); }
+  async addGoal(data: Record<string, unknown>) { return this.request('/goals', { method: 'POST', body: JSON.stringify(data) }); }
+  async updateGoal(id: string, data: Record<string, unknown>) { return this.request(`/goals/${id}`, { method: 'PATCH', body: JSON.stringify(data) }); }
+  async removeGoal(id: string) { return this.request(`/goals/${id}`, { method: 'DELETE' }); }
+  async addGoalContribution(id: string, data: Record<string, unknown>) { return this.request(`/goals/${id}/contributions`, { method: 'POST', body: JSON.stringify(data) }); }
+  async getInsurance() { return this.request('/insurance'); }
+  async addInsurance(data: Record<string, unknown>) { return this.request('/insurance', { method: 'POST', body: JSON.stringify(data) }); }
+  async updateInsurance(id: string, data: Record<string, unknown>) { return this.request(`/insurance/${id}`, { method: 'PATCH', body: JSON.stringify(data) }); }
+  async markInsurancePaid(id: string) { return this.request(`/insurance/${id}/paid`, { method: 'POST' }); }
+  async removeInsurance(id: string) { return this.request(`/insurance/${id}`, { method: 'DELETE' }); }
+  async getCards() { return this.request('/cards'); }
+  async saveCard(accountId: string, data: Record<string, unknown>) { return this.request(`/cards/${accountId}`, { method: 'PUT', body: JSON.stringify(data) }); }
+  async getCalendar(days = 45) { return this.request(`/calendar?days=${days}`); }
+  async getHealthScore() { return this.request('/health-score'); }
   async dismissSubscriptionSuggestion(data: Record<string, unknown>) { return this.request('/subscriptions/dismiss', { method: 'POST', body: JSON.stringify(data) }); }
 
   // Family Invitations
