@@ -419,6 +419,11 @@ class ApiClient {
   async updateSubscription(id: string, data: Record<string, unknown>) { return this.request(`/subscriptions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }); }
   async removeSubscription(id: string) { return this.request(`/subscriptions/${id}`, { method: 'DELETE' }); }
   // Planning: goals, insurance, cards, calendar, health score
+  // Tax
+  async getCapitalGains(fy: number) { return this.request(`/tax/capital-gains?fy=${fy}`); }
+  async getTaxHarvest(fy: number) { return this.request(`/tax/harvest?fy=${fy}`); }
+  async getTaxPlanner(fy: number) { return this.request(`/tax/planner?fy=${fy}`); }
+  async saveTaxProfile(fy: number, data: Record<string, unknown>) { return this.request(`/tax/profile?fy=${fy}`, { method: 'PUT', body: JSON.stringify(data) }); }
   async getGoals() { return this.request('/goals'); }
   async addGoal(data: Record<string, unknown>) { return this.request('/goals', { method: 'POST', body: JSON.stringify(data) }); }
   async updateGoal(id: string, data: Record<string, unknown>) { return this.request(`/goals/${id}`, { method: 'PATCH', body: JSON.stringify(data) }); }

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   LayoutDashboard,
   CalendarDays,
+  Calculator,
   ShieldPlus,
   Wallet,
   TrendingUp,
@@ -39,6 +40,7 @@ export const Sidebar: React.FC<{ onQuickAction: () => void }> = ({ onQuickAction
   const secondaryNavItems = [
     { id: 'subscriptions', href: '/subscriptions', label: 'Subscriptions', icon: <Repeat className="w-5 h-5" /> },
     { id: 'calendar', href: '/calendar', label: 'Money Calendar', icon: <CalendarDays className="w-5 h-5" /> },
+    { id: 'tax', href: '/tax', label: 'Tax', icon: <Calculator className="w-5 h-5" /> },
     { id: 'goals', href: '/goals', label: 'Goals', icon: <PiggyBank className="w-5 h-5" /> },
     { id: 'insurance', href: '/insurance', label: 'Insurance', icon: <ShieldPlus className="w-5 h-5" /> },
     { id: 'family', href: '/family', label: 'Family', icon: <Users className="w-5 h-5" /> },

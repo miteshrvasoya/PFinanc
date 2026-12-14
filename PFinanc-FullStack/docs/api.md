@@ -211,3 +211,18 @@ All routes need a signed-in household member. Viewers can read but not write (`4
 | GET | `/api/health-score` | `{ overall (0–100 or null), grade, parts[{key, label, weight, score, value, tip}] }` from savings rate, emergency fund months, loan burden and insurance cover over the last 90 days. Parts that cannot be measured are left out of the average. |
 
 **Reminders.** One `DUE_REMINDER` notification (links to `calendar`) is filed per person per item per due date, once the date is within the item's `remindDays` (insurance and cards: their own setting; loans and rent: 3 days; FD maturity: 7 days; subscriptions keep their own reminders). It is filed when the calendar is read and by a daily 09:10 IST job (`PLANNING_SCHEDULER=false` turns the job off). The mobile app also schedules local notifications at 9 AM for the same items.
+
+## Tax planner and capital gains
+
+Financial years are addressed by the year they start in: `?fy=2025` is FY 2025-26 (default: the current one). `capital-gains` and `harvest` need the `view_investments` switch. `planner` works without it but then leaves capital gains out. Members only see gains on accounts they can see.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/tax/capital-gains?fy=` | Realised gains for the year. `{ rows[], summary, warnings[], assumptions[] }`. Each row is one sale matched to one purchase lot (first in, first out, per demat account): `buyDate, sellDate, quantity, buyValue, sellValue, gain, holdingDays, term (SHORT/LONG), slab`. Bonus and split units count at zero cost. A sale with no purchase behind it is left out and listed in `warnings`. Add `&format=csv` to download the rows. |
+| GET | `/api/tax/harvest?fy=` | Unrealised gains per holding (using the latest stored price), the equity exemption used and left, and plain-language `ideas`. |
+| GET | `/api/tax/planner?fy=` | Old and new regime side by side (`regimes.NEW`, `regimes.OLD`, `better`, `savings`), deduction room per section (`opportunities`), advance-tax dates, what was detected (EPF/PPF contributions, life and health premiums, recorded income) and the saved profile. |
+| PUT | `/api/tax/profile?fy=` | Owner, admin, member. `{ grossIncome, ded80cManual, ded80dManual, d80Limit, npsSelf, npsEmployer, homeLoanInterest, hraExemption, otherDeductions, useDetected }`; only the fields sent change. |
+
+**Rules used** (FY 2025-26, individual under 60): listed equity and equity funds: short-term (12 months or less) 20%, long-term 12.5% above ₹1.25 lakh a year (15% and 10% above ₹1 lakh for sales before 23 July 2024); short-term losses set off against any gain, long-term losses against long-term gains only. Gold ETFs: short-term at slab, long-term (over 12 months) 12.5%. Debt and international funds bought from 1 April 2023: slab rate. Gains taxed at slab rate are added to income in the planner. Old regime: ₹50,000 standard deduction, 80C (₹1.5 lakh), 80CCD(1B) (₹50,000), 80D (limit set in the profile), home loan interest (₹2 lakh), HRA and others. New regime: ₹75,000 standard deduction and tax-free up to ₹12 lakh of taxable income, with relief just above. Plus 4% cess. The fund tax class is guessed from its name; a security can override it with `metadata.taxClass` (`EQUITY`, `NON_EQUITY` or `GOLD_LISTED`).
+
+**Not covered:** indexation, grandfathering of equity bought before 1 Feb 2018, losses brought forward from earlier years, surcharge on capital gains, F&O and intraday trades, physical gold and real estate. The numbers are an estimate to plan with, not a filed return.

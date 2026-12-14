@@ -35,6 +35,7 @@ import { ReportsScreen } from './src/screens/ReportsScreen';
 import { SubscriptionsScreen } from './src/screens/SubscriptionsScreen';
 import { GoalsScreen, InsuranceScreen, CalendarScreen } from './src/screens/PlanningScreens';
 import { syncDueReminders } from './src/background/dueReminders';
+import { TaxScreen } from './src/screens/TaxScreen';
 import { LegacyScreen } from './src/screens/LegacyScreen';
 import { apiClient } from './src/api/client';
 import { syncLegacyReminders } from './src/background/legacyReminders';
@@ -217,6 +218,7 @@ const MainNavigator = () => {
       {activeScreen === 'reports' && <ReportsScreen onBack={goBack} onNavigate={navigate} initialKind={reportsKind} />}
       {activeScreen === 'legacy' && <LegacyScreen onBack={goBack} />}
       {activeScreen === 'subscriptions' && <SubscriptionsScreen onBack={goBack} />}
+      {activeScreen === 'tax' && <TaxScreen onBack={goBack} />}
       {activeScreen === 'goals' && <GoalsScreen onBack={goBack} />}
       {activeScreen === 'insurance' && <InsuranceScreen onBack={goBack} />}
       {activeScreen === 'calendar' && <CalendarScreen onBack={goBack} />}
