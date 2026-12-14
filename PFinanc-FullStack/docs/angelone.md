@@ -105,3 +105,21 @@ PFinanc's Angel One scheduler (market-hours price refresh, morning instrument-ma
 | "belongs to a different household" | Set `ANGELONE_HOUSEHOLD_ID` to the household that should use it |
 
 Angel One's own policies (for example API access requirements) can change; check the [official documentation](https://smartapi.angelone.in/docs/Introduction) if something stops working.
+
+
+## Several family members' portfolios
+
+SmartAPI only returns the holdings of the client that logs in, so one login shows one person's portfolio. To bring in the rest of the family, add a login for each person in the backend `.env`, numbered 2 to 10:
+
+```
+ANGELONE_ACCOUNT_2_LABEL=Priya
+ANGELONE_ACCOUNT_2_API_KEY=        # their own SmartAPI key (leave empty to reuse the main one)
+ANGELONE_ACCOUNT_2_CLIENT_CODE=
+ANGELONE_ACCOUNT_2_PIN=
+ANGELONE_ACCOUNT_2_TOTP_SECRET=
+ANGELONE_ACCOUNT_2_OWNER_EMAIL=    # their PFinanc login, so the holdings are saved on their name
+```
+
+Each person must enable TOTP on their own Angel One account and should create their own SmartAPI app for the API key. Restart the backend after editing `.env`.
+
+Every holdings sync (and the Refresh button) now reads all logins and saves each into its own "Angel One" brokerage account. If one login fails, the others still import and the failure is listed in `errors` of the response. A group missing a required value is skipped and listed under `incompleteAccounts` in `/status` and `/test`. Live prices, quotes, charts and signals keep using the main login. `/status`, `/test`, `/holdings` and `/holdings/sync` return an `accounts` list (client codes are masked).

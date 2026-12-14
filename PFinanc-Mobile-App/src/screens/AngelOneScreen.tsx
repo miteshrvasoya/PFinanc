@@ -12,6 +12,9 @@ interface Status {
   requiredEnv: string[];
   coverage: { stocksAndEtfs: string; mutualFunds: string };
   clientCode?: string;
+  accounts?: Array<{ label: string; clientCode: string; primary: boolean }>;
+  incompleteAccounts?: Array<{ env: string; missing: string[] }>;
+  accountsHint?: string;
   autoRefreshPrices?: boolean;
   priceRefreshMinutes?: number;
   instruments?: { count: number; loadedAt: string | null };
@@ -19,7 +22,7 @@ interface Status {
 }
 interface PreviewHolding {
   symbol: string; exchange: string; isin: string; quantity: number; averagePrice: number; ltp: number;
-  currentValue: number; pnl: number; pnlPct: number; isNewSecurity: boolean;
+  currentValue: number; pnl: number; pnlPct: number; isNewSecurity: boolean; accountLabel?: string;
 }
 interface Preview { totals: { holdingsCount: number; invested: number; currentValue: number; pnl: number; pnlPct: number }; holdings: PreviewHolding[] }
 interface Quote { symbol: string; found: boolean; price?: number; changePct?: number | null }
@@ -68,7 +71,9 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
     }
   };
 
-  const test = () => run('test', () => apiClient.post('/api/integrations/angelone/test', {}), (d) => `Connected as ${d.name} (${d.clientCode}).`);
+  const test = () => run('test', () => apiClient.post('/api/integrations/angelone/test', {}), (d) => (d.accounts?.length > 1
+    ? d.accounts.map((a: any) => `${a.label}: ${a.connected ? `connected as ${a.name}` : `failed - ${a.error}`}`).join('\n')
+    : `Connected as ${d.name} (${d.clientCode}).`));
   const prices = () => run('prices', () => apiClient.post('/api/integrations/angelone/prices/sync', {}), (d) =>
     `Prices refreshed: ${d.updated} of ${d.total} updated${d.stale ? `, ${d.stale} could not be priced` : ''}.`);
   const loadPreview = () => run('preview', () => apiClient.get('/api/integrations/angelone/holdings'), (d) => { setPreview(d); });
@@ -78,7 +83,7 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
       {
         text: 'Import', onPress: () => run('sync', () => apiClient.post('/api/integrations/angelone/holdings/sync', {}), (d) => {
           setPreview(null);
-          return `Imported ${d.snapshotsSaved} holdings${d.securitiesCreated ? `, ${d.securitiesCreated} new securities` : ''}${d.closedPositions ? `, ${d.closedPositions} sold positions closed` : ''}.`;
+          return `Imported ${d.snapshotsSaved} holdings${d.accounts?.length > 1 ? ` from ${d.accounts.length} logins` : ''}${d.securitiesCreated ? `, ${d.securitiesCreated} new securities` : ''}${d.closedPositions ? `, ${d.closedPositions} sold positions closed` : ''}.${d.errors?.length ? `\nCould not read: ${d.errors.map((e: any) => `${e.account} (${e.error})`).join('; ')}` : ''}`;
         }),
       },
     ]);
@@ -157,8 +162,11 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
               <View style={styles.card}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.cardTitle}>Connection</Text>
-                  <Text style={styles.help}>Client {status.clientCode}</Text>
+                  <Text style={styles.help}>{status.accounts && status.accounts.length > 1 ? `${status.accounts.length} logins` : `Client ${status.clientCode}`}</Text>
                 </View>
+                {status.accounts && status.accounts.length > 0 && <Text style={styles.help}>{status.accounts.map((a) => `${a.label} (${a.clientCode})`).join(' · ')}</Text>}
+                {!!status.incompleteAccounts?.length && <Text style={[styles.help, { color: colors.error }]}>Not used, missing in .env: {status.incompleteAccounts.map((i) => i.missing.join(', ')).join('; ')}</Text>}
+                {status.accounts && status.accounts.length <= 1 && !!status.accountsHint && <Text style={styles.help}>{status.accountsHint}</Text>}
                 <Button label="Test connection" icon="electrical-services" k="test" onPress={test} />
                 <Button label="Refresh prices now" icon="refresh" k="prices" onPress={prices} ghost />
                 <Text style={styles.help}>
@@ -187,7 +195,7 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
                     {preview.holdings.map((h) => (
                       <View key={h.isin} style={styles.hRow}>
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.hName}>{h.symbol}{h.isNewSecurity ? '  · new' : ''}</Text>
+                          <Text style={styles.hName}>{h.symbol}{h.isNewSecurity ? '  · new' : ''}{h.accountLabel && (status?.accounts?.length ?? 0) > 1 ? `  · ${h.accountLabel}` : ''}</Text>
                           <Text style={styles.help}>{h.quantity} × {inr2(h.ltp)} (avg {inr2(h.averagePrice)})</Text>
                         </View>
                         <View style={{ alignItems: 'flex-end' }}>

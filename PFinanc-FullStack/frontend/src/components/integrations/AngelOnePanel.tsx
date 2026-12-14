@@ -9,6 +9,9 @@ interface Status {
   requiredEnv: string[];
   coverage: { stocksAndEtfs: string; mutualFunds: string };
   clientCode?: string;
+  accounts?: Array<{ label: string; clientCode: string; primary: boolean }>;
+  incompleteAccounts?: Array<{ env: string; missing: string[] }>;
+  accountsHint?: string;
   autoRefreshPrices?: boolean;
   priceRefreshMinutes?: number;
   instruments?: { count: number; loadedAt: string | null };
@@ -16,7 +19,7 @@ interface Status {
 }
 interface PreviewHolding {
   symbol: string; exchange: string; isin: string; quantity: number; averagePrice: number; ltp: number;
-  investedValue: number; currentValue: number; pnl: number; pnlPct: number; isNewSecurity: boolean; pfinancQuantity: number;
+  investedValue: number; currentValue: number; pnl: number; pnlPct: number; isNewSecurity: boolean; pfinancQuantity: number; accountLabel?: string;
 }
 interface Preview { fetchedAt: string; totals: { holdingsCount: number; invested: number; currentValue: number; pnl: number; pnlPct: number }; holdings: PreviewHolding[] }
 interface Quote { symbol: string; found: boolean; price?: number; open?: number | null; high?: number | null; low?: number | null; previousClose?: number | null; changePct?: number | null; priceDate?: string }
@@ -66,7 +69,9 @@ export const AngelOnePanel: React.FC = () => {
     load();
   };
 
-  const test = () => run('test', () => api.testAngelOne(), (d) => `Connected as ${d.name} (${d.clientCode}).`);
+  const test = () => run('test', () => api.testAngelOne(), (d) => (d.accounts?.length > 1
+    ? d.accounts.map((a: any) => `${a.label}: ${a.connected ? `connected as ${a.name}` : `failed - ${a.error}`}`).join(' | ')
+    : `Connected as ${d.name} (${d.clientCode}).`));
   const prices = () => run('prices', () => api.syncAngelOnePrices(), (d) => {
     const src = Object.entries(d.bySource || {}).map(([k, v]) => `${v} from ${k.replace('_', ' ').toLowerCase()}`).join(', ');
     return `Prices refreshed: ${d.updated} of ${d.total} updated${d.stale ? `, ${d.stale} could not be priced` : ''}${src ? ` (${src})` : ''}.`;
@@ -76,7 +81,7 @@ export const AngelOnePanel: React.FC = () => {
     if (!window.confirm('Import these holdings into PFinanc? They are saved on a separate "Angel One (Demat)" account. Re-running updates them and never duplicates.')) return;
     run('sync', () => api.syncAngelOneHoldings(), (d) => {
       setPreview(null);
-      return `Imported ${d.snapshotsSaved} holdings into "${d.account}"${d.securitiesCreated ? `, ${d.securitiesCreated} new securities` : ''}${d.closedPositions ? `, ${d.closedPositions} sold positions closed` : ''}.`;
+      return `Imported ${d.snapshotsSaved} holdings into "${d.account}"${d.errors?.length ? ` (could not read: ${d.errors.map((e: any) => `${e.account}: ${e.error}`).join('; ')})` : ''}${d.securitiesCreated ? `, ${d.securitiesCreated} new securities` : ''}${d.closedPositions ? `, ${d.closedPositions} sold positions closed` : ''}.`;
     });
   };
   const lookup = (e: React.FormEvent) => {
@@ -119,7 +124,10 @@ export const AngelOnePanel: React.FC = () => {
         </Card>
       ) : (
         <>
-          <Card title="Connection" right={<span className="text-[11px] text-slate-500">Client {status.clientCode}</span>}>
+          <Card title="Connection" right={<span className="text-[11px] text-slate-500">{status.accounts && status.accounts.length > 1 ? `${status.accounts.length} logins` : `Client ${status.clientCode}`}</span>}>
+            {status.accounts && status.accounts.length > 0 && <p className="text-xs text-slate-400 mb-2">{status.accounts.map((a) => `${a.label} (${a.clientCode})`).join(' · ')}</p>}
+            {!!status.incompleteAccounts?.length && <p className="text-xs text-rose-300 mb-2">Not used, missing in .env: {status.incompleteAccounts.map((i) => i.missing.join(', ')).join('; ')}</p>}
+            {status.accounts && status.accounts.length <= 1 && !!status.accountsHint && <p className="text-xs text-slate-500 mb-2">{status.accountsHint}</p>}
             <div className="flex flex-wrap gap-2">
               <Btn onClick={test} busy={busy === 'test'} icon={<PlugZap className="w-4 h-4" />}>Test connection</Btn>
               <Btn onClick={prices} busy={busy === 'prices'} icon={<RefreshCw className="w-4 h-4" />} tone="ghost">Refresh prices now</Btn>

@@ -33,6 +33,30 @@ export const angelOneConfigured = (): boolean => {
   return !!(c.apiKey && c.clientCode && c.pin && c.totpSecret);
 };
 
+/** One Angel One login. SmartAPI only ever returns the holdings of the client that logged in, so each person needs their own. */
+export interface AngelAccount { id: string; label: string; apiKey: string; clientCode: string; pin: string; totpSecret: string; ownerEmail: string; primary: boolean; env: string }
+
+export const primaryAccount = (): AngelAccount => {
+  const c = config.angelOne;
+  return { id: c.clientCode, label: 'Main', apiKey: c.apiKey, clientCode: c.clientCode, pin: c.pin, totpSecret: c.totpSecret, ownerEmail: '', primary: true, env: 'ANGELONE_' };
+};
+
+/** The main login first, then every complete ANGELONE_ACCOUNT_N_* group. An extra login without its own API key uses the main one. */
+export function angelOneAccounts(): { accounts: AngelAccount[]; incomplete: Array<{ env: string; missing: string[] }> } {
+  const accounts: AngelAccount[] = [];
+  const incomplete: Array<{ env: string; missing: string[] }> = [];
+  if (angelOneConfigured()) accounts.push(primaryAccount());
+  for (const e of config.angelOne.extraAccounts) {
+    const prefix = `ANGELONE_ACCOUNT_${e.n}_`;
+    const apiKey = e.apiKey || config.angelOne.apiKey;
+    const missing = [['CLIENT_CODE', e.clientCode], ['PIN', e.pin], ['TOTP_SECRET', e.totpSecret], ['API_KEY', apiKey]].filter(([, v]) => !v).map(([k]) => prefix + k);
+    if (missing.length) { incomplete.push({ env: prefix, missing }); continue; }
+    if (accounts.some((a) => a.clientCode.toUpperCase() === e.clientCode.toUpperCase())) { incomplete.push({ env: prefix, missing: [`${prefix}CLIENT_CODE (same client code as another login)`] }); continue; }
+    accounts.push({ id: e.clientCode, label: e.label || `Account ${e.n}`, apiKey, clientCode: e.clientCode, pin: e.pin, totpSecret: e.totpSecret, ownerEmail: e.ownerEmail, primary: false, env: prefix });
+  }
+  return { accounts, incomplete };
+}
+
 // ── Types (field names exactly as documented) ────────────────────────────────
 
 export interface RawHolding {
@@ -126,13 +150,14 @@ export const resetAngelOneWindows = () => windows.clear();
 // ── Session (memory only, never persisted) ───────────────────────────────────
 
 interface Session { jwt: string; refresh: string; feed: string; createdAt: number }
-let session: Session | null = null;
-let sessionPromise: Promise<Session> | null = null;
+const sessions = new Map<string, Session>();
+const sessionPromises = new Map<string, Promise<Session>>();
 
-export const resetAngelOneSession = () => { session = null; sessionPromise = null; };
+export const resetAngelOneSession = () => { sessions.clear(); sessionPromises.clear(); };
 
-function baseHeaders(withAuth: boolean): Record<string, string> {
+function baseHeaders(withAuth: boolean, acct: AngelAccount): Record<string, string> {
   const c = config.angelOne;
+  const session = sessions.get(acct.clientCode);
   const h: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -141,21 +166,23 @@ function baseHeaders(withAuth: boolean): Record<string, string> {
     'X-ClientLocalIP': c.localIp,
     'X-ClientPublicIP': c.publicIp,
     'X-MACAddress': c.macAddress,
-    'X-PrivateKey': c.apiKey,
+    'X-PrivateKey': acct.apiKey,
   };
   if (withAuth && session) h.Authorization = `Bearer ${session.jwt}`;
   return h;
 }
 
-interface CallOptions { body?: unknown; auth: boolean; gateKey: string; gapMs: number }
+interface CallOptions { body?: unknown; auth: boolean; gateKey: string; gapMs: number; acct?: AngelAccount }
 
 async function rawCall<T>(method: 'GET' | 'POST', path: string, o: CallOptions): Promise<T> {
-  await gate(o.gateKey, o.gapMs);
+  const acct = o.acct ?? primaryAccount();
+  // Angel One limits calls per client code, so each login has its own gate.
+  await gate(`${o.gateKey}:${acct.clientCode}`, o.gapMs);
   let res: Response;
   try {
     res = await fetch(`${config.angelOne.baseUrl}${path}`, {
       method,
-      headers: baseHeaders(o.auth),
+      headers: baseHeaders(o.auth, acct),
       body: o.body === undefined ? undefined : JSON.stringify(o.body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -183,14 +210,13 @@ async function rawCall<T>(method: 'GET' | 'POST', path: string, o: CallOptions):
 
 // ── Login / refresh ──────────────────────────────────────────────────────────
 
-async function login(): Promise<Session> {
-  const c = config.angelOne;
-  if (!angelOneConfigured()) throw new AngelOneError('NOT_CONFIGURED', 'Angel One credentials are not set in the backend .env.');
+async function login(c: AngelAccount): Promise<Session> {
+  if (!c.apiKey || !c.clientCode || !c.pin || !c.totpSecret) throw new AngelOneError('NOT_CONFIGURED', 'Angel One credentials are not set in the backend .env.');
 
   const attempt = async () => {
     const data = await rawCall<{ jwtToken: string; refreshToken: string; feedToken: string }>(
       'POST', '/rest/auth/angelbroking/user/v1/loginByPassword',
-      { auth: false, gateKey: 'login', gapMs: 1100, body: { clientcode: c.clientCode, password: c.pin, totp: generateTotp(c.totpSecret) } }
+      { auth: false, acct: c, gateKey: 'login', gapMs: 1100, body: { clientcode: c.clientCode, password: c.pin, totp: generateTotp(c.totpSecret) } }
     );
     if (!data?.jwtToken) throw new AngelOneError('BAD_RESPONSE', 'Angel One login returned no session token.');
     return { jwt: data.jwtToken, refresh: data.refreshToken, feed: data.feedToken, createdAt: Date.now() } as Session;
@@ -208,42 +234,49 @@ async function login(): Promise<Session> {
   }
 }
 
-async function ensureSession(force = false): Promise<Session> {
-  if (!force && session && Date.now() - session.createdAt < SESSION_MAX_AGE_MS) return session;
-  if (!sessionPromise) {
-    sessionPromise = (async () => {
+async function ensureSession(acct: AngelAccount, force = false): Promise<Session> {
+  const key = acct.clientCode;
+  const existing = sessions.get(key);
+  if (!force && existing && Date.now() - existing.createdAt < SESSION_MAX_AGE_MS) return existing;
+  let pending = sessionPromises.get(key);
+  if (!pending) {
+    pending = (async () => {
       try {
-        if (session?.refresh) {
+        const current = sessions.get(key);
+        if (current?.refresh) {
           try {
             const t = await rawCall<{ jwtToken: string; refreshToken: string; feedToken: string }>(
               'POST', '/rest/auth/angelbroking/jwt/v1/generateTokens',
-              { auth: true, gateKey: 'generateTokens', gapMs: 1100, body: { refreshToken: session.refresh } }
+              { auth: true, acct, gateKey: 'generateTokens', gapMs: 1100, body: { refreshToken: current.refresh } }
             );
             if (t?.jwtToken) {
-              session = { jwt: t.jwtToken, refresh: t.refreshToken || session.refresh, feed: t.feedToken || session.feed, createdAt: Date.now() };
-              return session;
+              const next = { jwt: t.jwtToken, refresh: t.refreshToken || current.refresh, feed: t.feedToken || current.feed, createdAt: Date.now() };
+              sessions.set(key, next);
+              return next;
             }
           } catch { /* fall through to a full login */ }
         }
-        session = await login();
-        return session;
+        const fresh = await login(acct);
+        sessions.set(key, fresh);
+        return fresh;
       } finally {
-        sessionPromise = null;
+        sessionPromises.delete(key);
       }
     })();
+    sessionPromises.set(key, pending);
   }
-  return sessionPromise;
+  return pending;
 }
 
 /** Call a secure endpoint; on an expired session renew it once and retry. */
-async function secure<T>(method: 'GET' | 'POST', path: string, gateKey: string, gapMs: number, body?: unknown): Promise<T> {
-  await ensureSession();
+async function secure<T>(method: 'GET' | 'POST', path: string, gateKey: string, gapMs: number, body?: unknown, acct: AngelAccount = primaryAccount()): Promise<T> {
+  await ensureSession(acct);
   try {
-    return await rawCall<T>(method, path, { auth: true, gateKey, gapMs, body });
+    return await rawCall<T>(method, path, { auth: true, acct, gateKey, gapMs, body });
   } catch (err) {
     if (err instanceof AngelOneError && SESSION_ERROR_CODES.has(err.code)) {
-      await ensureSession(true);
-      return rawCall<T>(method, path, { auth: true, gateKey, gapMs, body });
+      await ensureSession(acct, true);
+      return rawCall<T>(method, path, { auth: true, acct, gateKey, gapMs, body });
     }
     throw err;
   }
@@ -253,17 +286,17 @@ async function secure<T>(method: 'GET' | 'POST', path: string, gateKey: string, 
 
 export const AngelOneClient = {
   /** Verifies the credentials and returns the (non-sensitive) profile. */
-  async getProfile() {
+  async getProfile(acct?: AngelAccount) {
     return secure<{ clientcode: string; name: string; email?: string; exchanges?: string[]; products?: string[] }>(
-      'GET', '/rest/secure/angelbroking/user/v1/getProfile', 'profile', 400
+      'GET', '/rest/secure/angelbroking/user/v1/getProfile', 'profile', 400, undefined, acct
     );
   },
 
   /** Demat holdings: { holdings: RawHolding[], totalholding: {...} }. */
-  async getHoldings(): Promise<{ holdings: RawHolding[]; totalholding?: Record<string, number> }> {
+  async getHoldings(acct?: AngelAccount): Promise<{ holdings: RawHolding[]; totalholding?: Record<string, number> }> {
     let data: any;
     try {
-      data = await secure<any>('GET', '/rest/secure/angelbroking/portfolio/v1/getAllHolding', 'holdings', 1100);
+      data = await secure<any>('GET', '/rest/secure/angelbroking/portfolio/v1/getAllHolding', 'holdings', 1100, undefined, acct);
     } catch (err) {
       // AB1015 "Holding not found": the account simply has no holdings.
       if (err instanceof AngelOneError && err.code === 'AB1015') return { holdings: [] };
@@ -300,12 +333,12 @@ export const AngelOneClient = {
   },
 
   /** Ends the Angel One session (they recommend logging out after use). Failure is harmless. */
-  async logout(): Promise<void> {
-    if (!session) return;
+  async logout(acct: AngelAccount = primaryAccount()): Promise<void> {
+    if (!sessions.has(acct.clientCode)) return;
     try {
-      await rawCall('POST', '/rest/secure/angelbroking/user/v1/logout', { auth: true, gateKey: 'logout', gapMs: 1100, body: { clientcode: config.angelOne.clientCode } });
+      await rawCall('POST', '/rest/secure/angelbroking/user/v1/logout', { auth: true, acct, gateKey: 'logout', gapMs: 1100, body: { clientcode: acct.clientCode } });
     } catch { /* ignore */ }
-    resetAngelOneSession();
+    sessions.delete(acct.clientCode); sessionPromises.delete(acct.clientCode);
   },
 };
 

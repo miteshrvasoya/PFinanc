@@ -523,3 +523,68 @@ describe('One-tap portfolio refresh', () => {
     } finally { config.angelOne.apiKey = saved; }
   });
 });
+
+describe('Several Angel One logins (family members)', () => {
+  const FAMILY = { n: 2, label: 'Priya', apiKey: '', clientCode: 'B777777', pin: '1111', totpSecret: 'JBSWY3DPEHPK3PXP', ownerEmail: '' };
+  let familyEmail = '', familyUserId = '';
+  const answerPerLogin = (familyRows: any[], failFamily = false) => responders.push((c) => {
+    const p = path(c);
+    if (p.endsWith('/user/v1/loginByPassword')) return failFamily && c.body.clientcode === FAMILY.clientCode ? err('AB1000', 'Invalid credentials') : ok({ jwtToken: `jwt-${c.body.clientcode}`, refreshToken: 'r', feedToken: 'f' });
+    if (p.endsWith('/portfolio/v1/getAllHolding')) return ok({ holdings: c.headers.Authorization === `Bearer jwt-${FAMILY.clientCode}` ? familyRows : holdings });
+    if (p.endsWith('/user/v1/getProfile')) return ok({ clientcode: c.headers.Authorization === `Bearer jwt-${FAMILY.clientCode}` ? FAMILY.clientCode : SECRETS.clientCode, name: c.headers.Authorization === `Bearer jwt-${FAMILY.clientCode}` ? 'PRIYA' : 'TEST USER' });
+    return undefined;
+  });
+  const priyaRows = () => [rawHolding({ tradingsymbol: 'AOTEST3-EQ', isin: 'INEAOTEST003', quantity: 7, averageprice: 200, ltp: 210, symboltoken: '9003' })];
+
+  beforeAll(async () => {
+    familyEmail = `priya_${Date.now()}@test.local`;
+    const inv = await request(app).post('/api/invitations').set(auth()).send({ email: familyEmail, name: 'Priya', role: 'MEMBER' });
+    const acc = await request(app).post(`/api/invitations/public/${inv.body.data.token}/accept`).send({ password: 'Password@123' });
+    familyUserId = acc.body.data.user.id;
+  });
+  afterEach(() => { (config.angelOne as any).extraAccounts = []; });
+
+  it('imports every login into its own account, owned by the right member', async () => {
+    (config.angelOne as any).extraAccounts = [{ ...FAMILY, ownerEmail: familyEmail }];
+    holdings = [rawHolding({})];
+    answerPerLogin(priyaRows());
+    const res = await request(app).post('/api/integrations/angelone/holdings/sync').set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body.data.accounts.map((a: any) => a.label).sort()).toEqual(['Main', 'Priya']);
+    expect(res.body.data.errors).toEqual([]);
+    const accts = await pool.query(`SELECT name, owner_user_id FROM accounts WHERE household_id = $1 AND institution_name = 'Angel One' ORDER BY name`, [householdId]);
+    expect(accts.rows).toEqual([{ name: 'Angel One (Demat)', owner_user_id: userId }, { name: 'Angel One (Priya)', owner_user_id: familyUserId }]);
+    const priya = await pool.query(`SELECT quantity::float FROM investment_holdings ih JOIN securities s ON s.id = ih.instrument_id WHERE s.isin = 'INEAOTEST003' AND ih.user_id = $1 AND ih.family_id = $2`, [familyUserId, householdId]);
+    expect(priya.rows[0].quantity).toBe(7);
+    // running it again adds no accounts
+    await request(app).post('/api/integrations/angelone/holdings/sync').set(auth());
+    expect((await pool.query(`SELECT COUNT(*)::int AS n FROM accounts WHERE household_id = $1 AND institution_name = 'Angel One'`, [householdId])).rows[0].n).toBe(2);
+  });
+
+  it('keeps going when one login fails and says which one', async () => {
+    (config.angelOne as any).extraAccounts = [FAMILY];
+    holdings = [rawHolding({})];
+    answerPerLogin(priyaRows(), true);
+    const res = await request(app).post('/api/integrations/angelone/holdings/sync').set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body.data.accounts.map((a: any) => a.label)).toEqual(['Main']);
+    expect(res.body.data.errors).toEqual([{ account: 'Priya', error: expect.stringContaining('rejected the login') }]);
+  });
+
+  it('previews and tests every login, and reports incomplete ones', async () => {
+    (config.angelOne as any).extraAccounts = [FAMILY, { n: 3, label: 'Kiran', apiKey: '', clientCode: 'C1', pin: '', totpSecret: '', ownerEmail: '' }];
+    holdings = [rawHolding({})];
+    answerPerLogin(priyaRows());
+    const prev = await request(app).get('/api/integrations/angelone/holdings').set(auth());
+    expect(prev.body.data.totals.holdingsCount).toBe(2);
+    expect(prev.body.data.accounts.map((a: any) => a.label)).toEqual(['Main', 'Priya']);
+    expect(prev.body.data.holdings.map((h: any) => h.accountLabel).sort()).toEqual(['Main', 'Priya']);
+    const t = await request(app).post('/api/integrations/angelone/test').set(auth());
+    expect(t.body.data.accounts.map((a: any) => [a.label, a.connected])).toEqual([['Main', true], ['Priya', true]]);
+    expect(t.body.data.incompleteAccounts[0].missing).toEqual(expect.arrayContaining(['ANGELONE_ACCOUNT_3_PIN', 'ANGELONE_ACCOUNT_3_TOTP_SECRET']));
+    const st = await request(app).get('/api/integrations/angelone/status').set(auth());
+    expect(st.body.data.accounts.map((a: any) => a.label)).toEqual(['Main', 'Priya']);
+    expect(JSON.stringify(st.body.data)).not.toContain(FAMILY.pin);
+    expect(JSON.stringify(st.body.data)).not.toContain('B777777');
+  });
+});

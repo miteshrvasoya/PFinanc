@@ -58,6 +58,11 @@ export const config = {
     macAddress: process.env.ANGELONE_MAC_ADDRESS || '00:00:00:00:00:00',
     // The one household allowed to use this broker login. Unset = the oldest household (the installer's).
     householdId: process.env.ANGELONE_HOUSEHOLD_ID || '',
+    // Extra Angel One logins for other family members: ANGELONE_ACCOUNT_2_*, ANGELONE_ACCOUNT_3_*, ... (see .env.example).
+    extraAccounts: Array.from({ length: 9 }, (_, i) => i + 2).map((n) => {
+      const g = (k: string) => (process.env[`ANGELONE_ACCOUNT_${n}_${k}`] || '').trim();
+      return { n, label: g('LABEL'), apiKey: g('API_KEY'), clientCode: g('CLIENT_CODE'), pin: g('PIN'), totpSecret: g('TOTP_SECRET').replace(/\s+/g, ''), ownerEmail: g('OWNER_EMAIL').toLowerCase() };
+    }).filter((a) => a.clientCode || a.pin || a.totpSecret || a.apiKey),
     autoRefreshPrices: process.env.ANGELONE_AUTO_REFRESH !== 'false',
     priceRefreshMinutes: Math.max(5, parseInt(process.env.ANGELONE_PRICE_REFRESH_MINUTES || '15', 10) || 15),
   },

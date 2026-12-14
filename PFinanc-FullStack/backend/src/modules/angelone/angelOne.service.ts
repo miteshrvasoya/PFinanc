@@ -4,7 +4,7 @@ import { DataQualityService } from '../investments/data-quality/dataQuality.serv
 import { QueryHelper } from '../../database/queryHelper.js';
 import { HoldingsService } from '../investments/holdings/holdings.service.js';
 import { MarketDataService } from '../investments/prices/marketData.service.js';
-import { AngelOneClient, AngelOneError, angelOneConfigured, describeAngelOneError, RawHolding } from './angelOneClient.js';
+import { AngelAccount, AngelOneClient, AngelOneError, angelOneAccounts, angelOneConfigured, describeAngelOneError, RawHolding } from './angelOneClient.js';
 import { AngelOneProvider, istDate } from './angelOneProvider.js';
 import { baseSymbol, ensureInstrumentMaster } from './instruments.js';
 
@@ -35,6 +35,7 @@ export interface AngelHolding {
   token: string;
 }
 
+const emptySummary = () => ({ account: '', holdings: 0, securitiesCreated: 0, snapshotsSaved: 0, closedPositions: 0, pricesSaved: 0, skippedNoIsin: 0, includingUnsettled: 0, duplicatesMerged: 0 });
 const round2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
 const maskClient = (c: string) => (c.length <= 3 ? '•••' : `${c[0]}${'•'.repeat(Math.max(2, c.length - 3))}${c.slice(-2)}`);
 
@@ -100,6 +101,9 @@ export class AngelOneService {
     return {
       ...base,
       clientCode: maskClient(config.angelOne.clientCode),
+      accounts: angelOneAccounts().accounts.map((a) => ({ label: a.label, clientCode: maskClient(a.clientCode), primary: a.primary, ownerEmail: a.ownerEmail || null })),
+      incompleteAccounts: angelOneAccounts().incomplete,
+      accountsHint: 'Angel One only returns the holdings of the client that logs in. To bring in a family member\'s portfolio, add their own login as ANGELONE_ACCOUNT_2_* in the backend .env (see .env.example).',
       autoRefreshPrices: config.angelOne.autoRefreshPrices,
       priceRefreshMinutes: config.angelOne.priceRefreshMinutes,
       instruments: { count: Number(inst?.n || 0), loadedAt: inst?.newest ?? null },
@@ -107,11 +111,22 @@ export class AngelOneService {
     };
   }
 
-  /** Logs in and reads the profile: proves the API key, client code, PIN and TOTP secret all work. */
+  /** Logs in to every configured Angel One login and reads each profile: proves the keys, client codes, PINs and TOTP secrets work. */
   static async testConnection(householdId: string, userId: string) {
     await this.assertAccess(householdId, userId);
-    const p = await AngelOneClient.getProfile();
-    return { connected: true, name: p.name, clientCode: maskClient(p.clientcode || config.angelOne.clientCode), exchanges: p.exchanges ?? [], products: p.products ?? [] };
+    const { accounts, incomplete } = angelOneAccounts();
+    const results = [];
+    for (const a of accounts) {
+      try {
+        const p = await AngelOneClient.getProfile(a);
+        results.push({ label: a.label, connected: true, name: p.name, clientCode: maskClient(p.clientcode || a.clientCode), exchanges: p.exchanges ?? [], products: p.products ?? [] });
+      } catch (err) {
+        results.push({ label: a.label, connected: false, clientCode: maskClient(a.clientCode), error: describeAngelOneError(err).message });
+      }
+    }
+    const first = results.find((r) => r.connected) as any;
+    if (!first) throw httpError(502, 'ALL_LOGINS_FAILED', `Could not log in: ${(results[0] as any)?.error || 'no login configured'}`);
+    return { connected: true, name: first.name, clientCode: first.clientCode, exchanges: first.exchanges, products: first.products, accounts: results, incompleteAccounts: incomplete };
   }
 
   // ── Holdings ─────────────────────────────────────────────────────────────
@@ -157,11 +172,19 @@ export class AngelOneService {
     return out;
   }
 
-  /** Live read from Angel One without storing anything, annotated with what PFinanc already knows. */
+  /** Live read from Angel One (every configured login) without storing anything, annotated with what PFinanc already knows. */
   static async previewHoldings(householdId: string, userId: string) {
     await this.assertAccess(householdId, userId);
-    const { holdings: raw } = await AngelOneClient.getHoldings();
-    const holdings = this.normalizeHoldings(raw);
+    const { accounts } = angelOneAccounts();
+    const holdings: Array<AngelHolding & { accountLabel: string }> = [];
+    const errors: Array<{ account: string; error: string }> = [];
+    for (const a of accounts) {
+      try {
+        const { holdings: raw } = await AngelOneClient.getHoldings(a);
+        for (const h of this.normalizeHoldings(raw)) holdings.push({ ...h, accountLabel: a.label });
+      } catch (err) { errors.push({ account: a.label, error: describeAngelOneError(err).message }); }
+    }
+    if (errors.length === accounts.length) throw httpError(502, 'ALL_LOGINS_FAILED', errors[0].error);
 
     const known = await HoldingsService.calculateHoldings({ householdId, userId });
     const byIsin = new Map<string, number>();
@@ -174,41 +197,87 @@ export class AngelOneService {
     return {
       fetchedAt: new Date().toISOString(),
       totals: { holdingsCount: holdings.length, invested: round2(invested), currentValue: round2(current), pnl: round2(current - invested), pnlPct: invested > 0 ? round2(((current - invested) / invested) * 100) : 0 },
+      accounts: accounts.map((a) => {
+        const own = holdings.filter((h) => h.accountLabel === a.label);
+        const err = errors.find((e) => e.account === a.label);
+        return { label: a.label, clientCode: maskClient(a.clientCode), holdingsCount: own.length, invested: round2(own.reduce((t, h) => t + h.investedValue, 0)), currentValue: round2(own.reduce((t, h) => t + h.currentValue, 0)), error: err?.error ?? null };
+      }),
       holdings: holdings.map((h) => ({ ...h, isNewSecurity: !existingIsins.has(h.isin), pfinancQuantity: byIsin.get(h.isin) ?? 0 })),
     };
   }
 
+  /** The household member an extra login belongs to (by ANGELONE_ACCOUNT_N_OWNER_EMAIL), else whoever pressed Sync. */
+  private static async ownerFor(acct: AngelAccount, householdId: string, fallbackUserId: string): Promise<{ userId: string; note: string | null }> {
+    if (!acct.ownerEmail) return { userId: fallbackUserId, note: null };
+    const m = await QueryHelper.queryOne<{ id: string }>(
+      `SELECT u.id FROM users u JOIN household_members hm ON hm.user_id = u.id AND hm.household_id = $1 AND hm.status = 'ACTIVE' WHERE LOWER(u.email) = $2`,
+      [householdId, acct.ownerEmail]);
+    return m ? { userId: m.id, note: null } : { userId: fallbackUserId, note: `${acct.ownerEmail} is not an active member of this household, so these holdings were saved under your own name.` };
+  }
+
   /**
-   * Import the current Angel One holdings as holding snapshots on a dedicated "Angel One" brokerage account.
-   * Snapshots are keyed per account + security + day, so re-running the same day updates in place, and the app's
-   * holdings engine never double counts them with transaction history. Positions that disappeared from the
-   * account get a zero-quantity snapshot so they stop showing as owned.
+   * Import the current Angel One holdings of every configured login as holding snapshots, one "Angel One" brokerage account
+   * per login (owned by that person when OWNER_EMAIL is set). Snapshots are keyed per account + security + day, so re-running
+   * the same day updates in place, and the app's holdings engine never double counts them with transaction history.
+   * Positions that disappeared from an account get a zero-quantity snapshot so they stop showing as owned.
+   * One login failing does not stop the others; its error is reported in `errors`.
    */
   static async syncHoldings(householdId: string, userId: string) {
     await this.assertAccess(householdId, userId);
     try {
-      const { holdings: raw } = await AngelOneClient.getHoldings();
-      const holdings = this.normalizeHoldings(raw);
-      const today = istDate();
+      const { accounts, incomplete } = angelOneAccounts();
+      const parts: Array<ReturnType<typeof emptySummary> & { label: string; note: string | null }> = [];
+      const errors: Array<{ account: string; error: string }> = [];
+      for (const a of accounts) {
+        try {
+          const { holdings: raw } = await AngelOneClient.getHoldings(a);
+          const owner = await this.ownerFor(a, householdId, userId);
+          const one = await this.saveAccountHoldings(a, this.normalizeHoldings(raw), householdId, owner.userId);
+          parts.push({ ...one, label: a.label, note: owner.note });
+        } catch (err) { errors.push({ account: a.label, error: describeAngelOneError(err).message }); }
+      }
+      if (parts.length === 0 && errors.length) throw httpError(502, 'ALL_LOGINS_FAILED', errors[0].error);
 
+      const summary = {
+        ...emptySummary(),
+        account: parts.map((p) => p.account).join(', '),
+        accounts: parts.map((p) => ({ label: p.label, account: p.account, holdings: p.holdings, snapshotsSaved: p.snapshotsSaved, closedPositions: p.closedPositions, note: p.note })),
+        errors, incompleteAccounts: incomplete,
+      } as any;
+      for (const k of ['holdings', 'securitiesCreated', 'snapshotsSaved', 'closedPositions', 'pricesSaved', 'skippedNoIsin', 'includingUnsettled'] as const) summary[k] = parts.reduce((t, p) => t + p[k], 0);
+      // Tidy up after the sync: if an older import left the same stock under another symbol, merge them now so it shows once.
+      try { summary.duplicatesMerged = (await DataQualityService.fix(householdId)).merged; } catch (e) { console.warn('[AngelOne] duplicate clean-up skipped:', (e as Error).message); }
+      await QueryHelper.query(`INSERT INTO angelone_sync_log (household_id, kind, status, summary) VALUES ($1,'HOLDINGS',$2,$3)`, [householdId, errors.length ? 'PARTIAL' : 'OK', JSON.stringify(summary)]);
+      return summary;
+    } catch (err) {
+      await this.logFailure(householdId, 'HOLDINGS', err);
+      throw err;
+    }
+  }
+
+  private static async saveAccountHoldings(acct: AngelAccount, holdings: AngelHolding[], householdId: string, userId: string) {
+    {
+      const today = istDate();
+      const mask = maskClient(acct.clientCode);
       const client = await pool.connect();
-      const summary = { account: '', holdings: holdings.length, securitiesCreated: 0, snapshotsSaved: 0, closedPositions: 0, pricesSaved: 0, skippedNoIsin: 0, includingUnsettled: 0, duplicatesMerged: 0 };
+      const summary = emptySummary();
       try {
         await client.query('BEGIN');
 
         let account = await QueryHelper.queryOne<{ id: string; name: string }>(
-          `SELECT id, name FROM accounts WHERE household_id = $1 AND owner_user_id = $2 AND account_type = 'BROKERAGE' AND institution_name = 'Angel One' AND is_active = true ORDER BY created_at LIMIT 1`,
-          [householdId, userId], client
+          `SELECT id, name FROM accounts WHERE household_id = $1 AND owner_user_id = $2 AND account_type = 'BROKERAGE' AND institution_name = 'Angel One' AND is_active = true
+             AND (account_number_masked = $3 ${acct.primary ? 'OR account_number_masked IS NULL' : ''}) ORDER BY created_at LIMIT 1`,
+          [householdId, userId, mask], client
         );
         if (!account) {
           account = await QueryHelper.insert<{ id: string; name: string }>('accounts', {
-            household_id: householdId, owner_user_id: userId, name: 'Angel One (Demat)', account_type: 'BROKERAGE',
-            institution_name: 'Angel One', account_number_masked: maskClient(config.angelOne.clientCode), currency: 'INR',
+            household_id: householdId, owner_user_id: userId, name: acct.primary ? 'Angel One (Demat)' : `Angel One (${acct.label})`, account_type: 'BROKERAGE',
+            institution_name: 'Angel One', account_number_masked: mask, currency: 'INR',
             opening_balance: 0, is_shared: false, notes: 'Holdings synced from Angel One SmartAPI',
           }, client);
         }
         summary.account = account!.name;
-
+        summary.holdings = holdings.length;
         const seen = new Set<string>();
         for (const h of holdings) {
           // A holding with no ISIN (rare, but new listings can arrive that way) is still a holding: match it by symbol.
@@ -274,9 +343,6 @@ export class AngelOneService {
         }
 
         await client.query('COMMIT');
-        // Tidy up after the sync: if an older import left the same stock under another symbol, merge them now so it shows once.
-        try { summary.duplicatesMerged = (await DataQualityService.fix(householdId)).merged; } catch (e) { console.warn('[AngelOne] duplicate clean-up skipped:', (e as Error).message); }
-        await QueryHelper.query(`INSERT INTO angelone_sync_log (household_id, kind, status, summary) VALUES ($1,'HOLDINGS','OK',$2)`, [householdId, JSON.stringify(summary)]);
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;
@@ -284,9 +350,6 @@ export class AngelOneService {
         client.release();
       }
       return summary;
-    } catch (err) {
-      await this.logFailure(householdId, 'HOLDINGS', err);
-      throw err;
     }
   }
 
