@@ -561,6 +561,21 @@ describe('Several Angel One logins (family members)', () => {
     expect((await pool.query(`SELECT COUNT(*)::int AS n FROM accounts WHERE household_id = $1 AND institution_name = 'Angel One'`, [householdId])).rows[0].n).toBe(2);
   });
 
+  it('shows a master view: each person and one total, from stored data', async () => {
+    (config.angelOne as any).extraAccounts = [{ ...FAMILY, ownerEmail: familyEmail }];
+    holdings = [rawHolding({})];
+    answerPerLogin(priyaRows());
+    await request(app).post('/api/integrations/angelone/holdings/sync').set(auth());
+    calls = [];
+    const r = await request(app).get('/api/integrations/angelone/master').set(auth());
+    expect(r.status).toBe(200);
+    expect(calls).toHaveLength(0); // no Angel One call
+    expect(r.body.data.accounts.map((a: any) => a.account).sort()).toEqual(['Angel One (Demat)', 'Angel One (Priya)']);
+    const sum = r.body.data.accounts.reduce((t: number, a: any) => t + a.currentValue, 0);
+    expect(r.body.data.totals.currentValue).toBeCloseTo(sum, 2);
+    expect(r.body.data.accounts.find((a: any) => a.account === 'Angel One (Priya)')).toMatchObject({ holdingsCount: 1, currentValue: 1470, invested: 1400 });
+  });
+
   it('keeps going when one login fails and says which one', async () => {
     (config.angelOne as any).extraAccounts = [FAMILY];
     holdings = [rawHolding({})];

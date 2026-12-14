@@ -25,6 +25,7 @@ const wrap = (fn: (req: Request) => Promise<unknown>) => async (req: Request, re
 angelOneRouter.get('/status', wrap((req) => AngelOneService.getStatus(getHouseholdId(req), req.user!.id)));
 angelOneRouter.post('/test', wrap((req) => AngelOneService.testConnection(getHouseholdId(req), req.user!.id)));
 angelOneRouter.get('/holdings', wrap((req) => AngelOneService.previewHoldings(getHouseholdId(req), req.user!.id)));
+angelOneRouter.get('/master', wrap((req) => AngelOneService.masterView(getHouseholdId(req), req.user!.id)));
 angelOneRouter.post('/holdings/sync', wrap((req) => AngelOneService.syncHoldings(getHouseholdId(req), req.user!.id)));
 angelOneRouter.post('/portfolio/refresh', wrap((req) => AngelOneService.refreshPortfolio(getHouseholdId(req), req.user!.id)));
 angelOneRouter.post('/prices/sync', wrap((req) => AngelOneService.syncPrices(getHouseholdId(req), req.user!.id)));

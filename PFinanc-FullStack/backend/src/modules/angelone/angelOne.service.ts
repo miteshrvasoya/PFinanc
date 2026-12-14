@@ -206,6 +206,49 @@ export class AngelOneService {
     };
   }
 
+  /**
+   * The master view: what the last syncs stored for every Angel One login in the household, per person and in total.
+   * Reads PFinanc's own data (no Angel One call), so it is instant and works for any owner or admin.
+   */
+  static async masterView(householdId: string, userId: string) {
+    await this.assertAccess(householdId, userId);
+    const rows = await QueryHelper.query<any>(
+      `SELECT a.id AS account_id, a.name AS account_name, a.account_number_masked AS client, u.name AS owner, a.owner_user_id,
+              s.id AS security_id, s.symbol, s.name AS security_name, l.quantity::float AS quantity, l.average_cost::float AS average_cost,
+              l.invested_amount::float AS invested, l.current_value::float AS value, l.current_price::float AS price, to_char(l.as_of_date,'YYYY-MM-DD') AS as_of
+       FROM accounts a
+       JOIN users u ON u.id = a.owner_user_id
+       JOIN LATERAL (
+         SELECT DISTINCT ON (instrument_id) * FROM investment_holdings WHERE investment_account_id = a.id ORDER BY instrument_id, as_of_date DESC
+       ) l ON true
+       JOIN securities s ON s.id = l.instrument_id
+       WHERE a.household_id = $1 AND a.institution_name = 'Angel One' AND a.account_type = 'BROKERAGE' AND a.is_active = true AND l.quantity > 0
+       ORDER BY a.created_at, l.current_value DESC`,
+      [householdId]
+    );
+    const empty = await QueryHelper.query<any>(
+      `SELECT a.id AS account_id, a.name AS account_name, a.account_number_masked AS client, u.name AS owner FROM accounts a JOIN users u ON u.id = a.owner_user_id
+       WHERE a.household_id = $1 AND a.institution_name = 'Angel One' AND a.account_type = 'BROKERAGE' AND a.is_active = true ORDER BY a.created_at`, [householdId]);
+    const byAcct = new Map<string, any>(empty.map((a) => [a.account_id, { accountId: a.account_id, account: a.account_name, owner: a.owner, clientCode: a.client, holdingsCount: 0, invested: 0, currentValue: 0, asOf: null as string | null }]));
+    const merged = new Map<string, any>();
+    for (const r of rows) {
+      const a = byAcct.get(r.account_id)!;
+      a.holdingsCount++; a.invested += r.invested || 0; a.currentValue += r.value || 0;
+      if (!a.asOf || r.as_of > a.asOf) a.asOf = r.as_of;
+      const m = merged.get(r.security_id) ?? { securityId: r.security_id, symbol: r.symbol, name: r.security_name, quantity: 0, invested: 0, currentValue: 0, price: r.price, heldBy: [] as string[] };
+      m.quantity += r.quantity; m.invested += r.invested || 0; m.currentValue += r.value || 0;
+      if (!m.heldBy.includes(r.owner)) m.heldBy.push(r.owner);
+      merged.set(r.security_id, m);
+    }
+    const accounts = [...byAcct.values()].map((a) => ({ ...a, invested: round2(a.invested), currentValue: round2(a.currentValue), pnl: round2(a.currentValue - a.invested), pnlPct: a.invested > 0 ? round2(((a.currentValue - a.invested) / a.invested) * 100) : 0 }));
+    const invested = accounts.reduce((t, a) => t + a.invested, 0), current = accounts.reduce((t, a) => t + a.currentValue, 0);
+    const holdings = [...merged.values()].map((m) => ({ ...m, quantity: round2(m.quantity), invested: round2(m.invested), currentValue: round2(m.currentValue), pnl: round2(m.currentValue - m.invested), weightPct: current > 0 ? round2((m.currentValue / current) * 100) : 0 })).sort((a, b) => b.currentValue - a.currentValue);
+    return {
+      totals: { accounts: accounts.length, holdingsCount: holdings.length, invested: round2(invested), currentValue: round2(current), pnl: round2(current - invested), pnlPct: invested > 0 ? round2(((current - invested) / invested) * 100) : 0 },
+      accounts, holdings,
+    };
+  }
+
   /** The household member an extra login belongs to (by ANGELONE_ACCOUNT_N_OWNER_EMAIL), else whoever pressed Sync. */
   private static async ownerFor(acct: AngelAccount, householdId: string, fallbackUserId: string): Promise<{ userId: string; note: string | null }> {
     if (!acct.ownerEmail) return { userId: fallbackUserId, note: null };

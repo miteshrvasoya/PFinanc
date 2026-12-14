@@ -803,6 +803,9 @@ class ApiClient {
     return this.request('/integrations/angelone/test', { method: 'POST' });
   }
 
+  async getAngelOneMaster() {
+    return this.request('/integrations/angelone/master');
+  }
   async previewAngelOneHoldings() {
     return this.request('/integrations/angelone/holdings');
   }

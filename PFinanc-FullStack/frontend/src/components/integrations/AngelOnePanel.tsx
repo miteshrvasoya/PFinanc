@@ -48,6 +48,7 @@ export const AngelOnePanel: React.FC = () => {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [master, setMaster] = useState<any>(null);
   const [symbols, setSymbols] = useState('');
   const [quotes, setQuotes] = useState<Quote[] | null>(null);
 
@@ -57,6 +58,7 @@ export const AngelOnePanel: React.FC = () => {
     setLoading(false);
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (status?.available) api.getAngelOneMaster().then((r: any) => setMaster(r.success ? r.data : null)); }, [status?.available, status?.lastSync?.holdings?.at]);
 
   const run = async (key: string, fn: () => Promise<any>, onOk: (data: any) => string | void) => {
     setBusy(key);
@@ -138,6 +140,23 @@ export const AngelOnePanel: React.FC = () => {
               <li>Symbol list: {status.instruments?.count ? `${status.instruments.count.toLocaleString('en-IN')} instruments, updated ${ago(status.instruments.loadedAt || undefined)}` : 'downloads on first use'}.</li>
             </ul>
           </Card>
+
+          {master && master.accounts.length > 0 && (
+            <Card title="Master view: everyone's Angel One holdings" right={<span className="text-[11px] text-slate-500">from the last import</span>}>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs mb-3">
+                {[['Logins', String(master.totals.accounts)], ['Invested', inr(master.totals.invested)], ['Current value', inr(master.totals.currentValue)], ['Profit / loss', `${master.totals.pnl >= 0 ? '+' : '-'}${inr(Math.abs(master.totals.pnl))} (${master.totals.pnlPct}%)`]].map(([k, v]) => (
+                  <div key={k} className="p-3 rounded-lg bg-slate-900/60 border border-slate-800"><div className="text-slate-400">{k}</div><div className="text-sm font-bold text-white mt-1">{v}</div></div>
+                ))}
+              </div>
+              <table className="w-full text-xs text-left">
+                <thead className="text-slate-400"><tr><th className="py-1 pr-3 font-medium">Person</th><th className="pr-3 font-medium">Holdings</th><th className="pr-3 font-medium text-right">Value</th><th className="font-medium text-right">P&L</th></tr></thead>
+                <tbody>{master.accounts.map((a: any) => (
+                  <tr key={a.accountId} className="border-t border-slate-800 text-slate-200"><td className="py-1.5 pr-3">{a.owner} <span className="text-slate-500">({a.clientCode})</span></td><td className="pr-3">{a.holdingsCount}</td><td className="pr-3 text-right">{inr(a.currentValue)}</td><td className={`text-right ${a.pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{a.pnl >= 0 ? '+' : '-'}{inr(Math.abs(a.pnl))}</td></tr>
+                ))}</tbody>
+              </table>
+              <p className="text-xs text-slate-500 mt-3">All of these also appear in your household portfolio. The household view adds them together.</p>
+            </Card>
+          )}
 
           <Card title="Your Angel One holdings" right={<Btn onClick={loadPreview} busy={busy === 'preview'} icon={<Download className="w-4 h-4" />} tone="ghost">{preview ? 'Reload' : 'Preview holdings'}</Btn>}>
             {!preview ? (

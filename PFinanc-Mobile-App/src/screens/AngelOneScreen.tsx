@@ -40,6 +40,7 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [master, setMaster] = useState<any>(null);
   const [symbols, setSymbols] = useState('');
   const [quotes, setQuotes] = useState<Quote[] | null>(null);
 
@@ -55,6 +56,7 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (status?.available) apiClient.get('/api/integrations/angelone/master').then((r: any) => setMaster(r.data)).catch(() => setMaster(null)); }, [status?.available, status?.lastSync?.holdings?.at]);
 
   const run = async (key: string, call: () => Promise<any>, onOk: (d: any) => string | void) => {
     setBusy(key);
@@ -175,6 +177,23 @@ export const AngelOneScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => 
                   {'\n'}Last holdings import: {when(status.lastSync?.holdings?.at)}{status.lastSync?.holdings?.status === 'FAILED' ? ' (failed)' : ''}
                 </Text>
               </View>
+
+              {master && master.accounts.length > 0 && (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Master view: everyone's holdings</Text>
+                  <View style={styles.rowBetween}>
+                    <View><Text style={styles.help}>Value</Text><Text style={styles.tv}>{hidden ? bal(0) : inr(master.totals.currentValue)}</Text></View>
+                    <View><Text style={styles.help}>P&L</Text><Text style={[styles.tv, { color: master.totals.pnl >= 0 ? colors.primaryContainer : colors.error }]}>{hidden ? bal(0) : `${master.totals.pnl >= 0 ? '+' : '-'}${inr(Math.abs(master.totals.pnl))}`}</Text></View>
+                  </View>
+                  {master.accounts.map((a: any) => (
+                    <View key={a.accountId} style={styles.hRow}>
+                      <View style={{ flex: 1 }}><Text style={styles.hName}>{a.owner}</Text><Text style={styles.help}>{a.holdingsCount} holdings · {a.clientCode}</Text></View>
+                      <View style={{ alignItems: 'flex-end' }}><Text style={styles.hName}>{hidden ? bal(0) : inr(a.currentValue)}</Text><Text style={[styles.help, { color: a.pnl >= 0 ? colors.primaryContainer : colors.error }]}>{hidden ? bal(0) : `${a.pnl >= 0 ? '+' : '-'}${inr(Math.abs(a.pnl))}`}</Text></View>
+                    </View>
+                  ))}
+                  <Text style={styles.help}>From the last import. All of it also shows in your household portfolio.</Text>
+                </View>
+              )}
 
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Your Angel One holdings</Text>
