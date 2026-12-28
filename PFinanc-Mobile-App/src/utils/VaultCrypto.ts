@@ -69,4 +69,18 @@ export class VaultCrypto {
 
     return decrypted.toString(CryptoJS.enc.Utf8);
   }
+
+  /** A random password with letters, digits and symbols. Uses the device's secure random source when it has one. */
+  static generatePassword(length = 16): string {
+    const sets = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '!@#$%&*?'];
+    const all = sets.join('');
+    const rnd = (n: number) => {
+      const words = CryptoJS.lib.WordArray.random(4).words[0] >>> 0;
+      return words % n;
+    };
+    const out = sets.map((set) => set[rnd(set.length)]); // at least one of each kind
+    while (out.length < length) out.push(all[rnd(all.length)]);
+    for (let i = out.length - 1; i > 0; i--) { const j = rnd(i + 1); [out[i], out[j]] = [out[j], out[i]]; }
+    return out.join('');
+  }
 }

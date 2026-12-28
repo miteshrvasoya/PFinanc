@@ -55,11 +55,13 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     req.user = user;
     next();
   } catch (error: any) {
+    const expired = error?.name === 'TokenExpiredError';
     res.status(401).json({
       success: false,
       error: {
-        code: 'INVALID_TOKEN',
-        message: error.message || 'Token verification failed',
+        code: expired ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN',
+        // Never show the library's raw wording ("jwt expired", "invalid signature") to a person.
+        message: expired ? 'Your session has expired. Please sign in again.' : 'Your session is no longer valid. Please sign in again.',
       },
     });
   }

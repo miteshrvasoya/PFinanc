@@ -23,13 +23,18 @@ export class AuthController {
   static async login(req: Request, res: Response, next: NextFunction) {
     try {
       const result = await AuthService.login(req.body);
-
-      console.log("Response: ", result);
-
       res.json({ success: true, data: result });
     } catch (error) {
+      next(error);
+    }
+  }
 
-      console.log("Login API Error:", error);
+  static async refresh(req: Request, res: Response, next: NextFunction) {
+    try {
+      const header = req.headers.authorization;
+      const result = await AuthService.refresh(header?.startsWith('Bearer ') ? header.split(' ')[1] : undefined);
+      res.json({ success: true, data: result });
+    } catch (error) {
       next(error);
     }
   }

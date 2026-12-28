@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { View, StyleSheet, Text, ActivityIndicator, Alert, BackHandler, Platform, ToastAndroid } from 'react-native';
+import { View, StyleSheet, Text, ActivityIndicator, Alert, BackHandler, Platform, ToastAndroid, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as NativeSplash from 'expo-splash-screen';
 import { 
@@ -54,7 +54,9 @@ import { AccountsScreen } from './src/screens/AccountsScreen';
 import { BottomNav } from './src/components/BottomNav';
 import { QuickAddModal } from './src/components/QuickAddModal';
 import { QuickActionMenu, QuickActionType } from './src/components/QuickActionMenu';
+import { loadLockSettings, shouldRelock, LockSettings, DEFAULT_LOCK } from './src/utils/lockSettings';
 import { VoiceAIModal } from './src/components/VoiceAIModal';
+import * as ImagePicker from 'expo-image-picker';
 import { SplashScreen } from './src/screens/SplashScreen';
 import { Tab, NavState, initialNav, isTab, openScreen, linkToTab, selectTab, goBack as navBack, dropFlow } from './src/navigation/navHistory';
 
@@ -75,6 +77,7 @@ const MainNavigator = () => {
   const [modalVisible, setModalVisible] = useState(false);
   const [quickActionVisible, setQuickActionVisible] = useState(false);
   const [voiceAIVisible, setVoiceAIVisible] = useState(false);
+  const [receipt, setReceipt] = useState<{ base64: string; mime: string } | null>(null);
   const [quickAddInitialTab, setQuickAddInitialTab] = useState<string>('Expense');
   
   // Where we are, and where "back" returns to (see src/navigation/navHistory.ts)
@@ -84,6 +87,22 @@ const MainNavigator = () => {
   const activeTab: Tab = nav.current.tab;
   const activeScreen = nav.current.screen;
   const [isUnlocked, setIsUnlocked] = useState(false);
+  // The lock the person chose in Security: off means no prompt, otherwise the app asks again after being away for the chosen time.
+  const lockRef = useRef<LockSettings>(DEFAULT_LOCK);
+  const [lockReady, setLockReady] = useState(false);
+  const awayAt = useRef<number | null>(null);
+  useEffect(() => {
+    loadLockSettings().then((s) => { lockRef.current = s; if (!s.enabled) setIsUnlocked(true); }).finally(() => setLockReady(true));
+    const sub = AppState.addEventListener('change', async (st) => {
+      if (st === 'background') { awayAt.current = Date.now(); return; }
+      if (st !== 'active') return;
+      const s = await loadLockSettings();
+      lockRef.current = s;
+      if (shouldRelock(s, awayAt.current, Date.now())) setIsUnlocked(false);
+      awayAt.current = null;
+    });
+    return () => sub.remove();
+  }, []);
 
   const [refreshKey, setRefreshKey] = useState(0);
   const [reportsKind, setReportsKind] = useState<'weekly' | 'monthly'>('weekly');
@@ -168,7 +187,7 @@ const MainNavigator = () => {
   closeOverlays.current = () => {
     if (quickActionVisible) { setQuickActionVisible(false); return true; }
     if (modalVisible) { setModalVisible(false); return true; }
-    if (voiceAIVisible) { setVoiceAIVisible(false); return true; }
+    if (voiceAIVisible) { setVoiceAIVisible(false); setReceipt(null); return true; }
     return false;
   };
   const goBackRef = useRef(goBack);
@@ -202,6 +221,7 @@ const MainNavigator = () => {
   }
 
   if (!isUnlocked) {
+    if (!lockReady) return null;
     return <LockScreen onUnlock={() => setIsUnlocked(true)} />;
   }
 
@@ -261,9 +281,22 @@ const MainNavigator = () => {
             setQuickAddInitialTab('Transfer');
             setModalVisible(true);
           } else if (action === 'scan') {
-            Alert.alert('Scan receipt', 'Receipt scanning is coming soon. Use Statement Import to add transactions in bulk.', [
-              { text: 'Not now', style: 'cancel' },
-              { text: 'Open Imports', onPress: () => navigate('imports') },
+            const pick = async (camera: boolean) => {
+              try {
+                const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+                if (!perm.granted) return Alert.alert('Permission needed', `Allow ${camera ? 'camera' : 'photo'} access in your phone settings to scan a receipt.`);
+                const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, base64: true, allowsEditing: false };
+                const res = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+                const a = !res.canceled ? res.assets?.[0] : null;
+                if (!a?.base64) return;
+                setReceipt({ base64: a.base64, mime: a.mimeType || 'image/jpeg' });
+                setVoiceAIVisible(true);
+              } catch (e: any) { Alert.alert('Could not open the photo', e?.message || 'Try again.'); }
+            };
+            Alert.alert('Scan receipt', 'Take a photo of the bill or pick one from your gallery. PFinanc reads the total, shop and date for you to check.', [
+              { text: 'Take photo', onPress: () => pick(true) },
+              { text: 'Choose from gallery', onPress: () => pick(false) },
+              { text: 'Cancel', style: 'cancel' },
             ]);
           }
         }}
@@ -276,7 +309,8 @@ const MainNavigator = () => {
       />
       <VoiceAIModal
         visible={voiceAIVisible}
-        onClose={() => setVoiceAIVisible(false)}
+        receipt={receipt}
+        onClose={() => { setVoiceAIVisible(false); setReceipt(null); }}
         onSaved={() => setRefreshKey(k => k + 1)}
       />
     </View>

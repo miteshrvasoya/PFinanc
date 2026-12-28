@@ -88,12 +88,58 @@ const getHeaders = async (customHeaders: any = {}) => {
   };
 };
 
+type RefreshResult = 'ok' | 'rejected' | 'unreachable';
+let onSessionEnded: ((reason: string) => void) | null = null;
+/** The auth context registers this so an expired session sends the person back to the sign-in screen. */
+export const setSessionEndedHandler = (fn: ((reason: string) => void) | null) => { onSessionEnded = fn; };
+let onTokenRefreshed: ((token: string) => void) | null = null;
+export const setTokenRefreshedHandler = (fn: ((token: string) => void) | null) => { onTokenRefreshed = fn; };
+
+const AUTH_PATHS = ['/api/auth/login', '/api/auth/register', '/api/auth/refresh'];
+const SESSION_MESSAGE = 'Your session has expired. Please sign in again.';
+
+let refreshing: Promise<RefreshResult> | null = null;
+/**
+ * Swaps the stored token for a fresh one. The server accepts a token that expired up to a few weeks ago, so opening the app
+ * after a long time just works. 'rejected' means the server said no (sign in again); 'unreachable' means we could not ask.
+ */
+export const refreshSession = (): Promise<RefreshResult> => {
+  if (refreshing) return refreshing;
+  refreshing = (async (): Promise<RefreshResult> => {
+    try {
+      const token = await AsyncStorage.getItem('auth_token');
+      if (!token) return 'rejected';
+      const base = await getApiBaseUrl();
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+      let res: Response;
+      try { res = await fetch(`${base}/api/auth/refresh`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal }); }
+      finally { clearTimeout(timer); }
+      if (res.status === 401 || res.status === 403) return 'rejected';
+      if (!res.ok) return 'unreachable';
+      const fresh = (await res.json())?.data?.token;
+      if (!fresh) return 'unreachable';
+      await AsyncStorage.setItem('auth_token', fresh);
+      onTokenRefreshed?.(fresh);
+      return 'ok';
+    } catch { return 'unreachable'; }
+    finally { setTimeout(() => { refreshing = null; }, 0); }
+  })();
+  return refreshing;
+};
+
+/** Words for a rejected token that a person can read, whichever server version answered. */
+const friendly = (status: number, message: string | undefined) =>
+  status === 401 && (!message || /jwt|token|signature|malformed/i.test(message)) ? SESSION_MESSAGE : message;
+
 /**
  * Sends a request and parses the JSON body. A non-JSON body (e.g. a hosting
  * platform's plain-text "A server error has occurred" page) becomes a readable
- * error instead of a JSON parse exception.
+ * error instead of a JSON parse exception. When the server says the sign-in
+ * expired, the token is renewed once and the request is repeated; if that fails
+ * too, the person is signed out with a plain message.
  */
-const request = async (method: string, endpoint: string, body?: any, headers: any = {}) => {
+const request = async (method: string, endpoint: string, body?: any, headers: any = {}, retried = false): Promise<any> => {
   const base = await getApiBaseUrl();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutFor(endpoint));
@@ -127,8 +173,17 @@ const request = async (method: string, endpoint: string, body?: any, headers: an
         );
       }
     }
+    if (response.status === 401 && !AUTH_PATHS.some((p) => endpoint.startsWith(p)) && (await AsyncStorage.getItem('auth_token'))) {
+      if (!retried) {
+        const r = await refreshSession();
+        if (r === 'ok') return request(method, endpoint, body, headers, true);
+        if (r === 'unreachable') throw new Error("Couldn't renew your sign-in because the server can't be reached. Check your connection and try again.");
+      }
+      onSessionEnded?.(SESSION_MESSAGE);
+      throw new Error(SESSION_MESSAGE);
+    }
     if (!response.ok) {
-      throw new Error(data?.message || data?.error?.message || `Request failed (HTTP ${response.status})`);
+      throw new Error(friendly(response.status, data?.message || data?.error?.message) || `Request failed (HTTP ${response.status})`);
     }
     return data;
   } catch (error) {

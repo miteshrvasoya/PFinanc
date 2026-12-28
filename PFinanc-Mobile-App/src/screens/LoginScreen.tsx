@@ -14,7 +14,7 @@ import { JoinFamilyModal } from '../components/JoinFamilyModal';
 
 export const LoginScreen = () => {
   const insets = useSafeAreaInsets();
-  const { login } = useAuth();
+  const { login, notice, clearNotice } = useAuth();
   const passwordRef = useRef<TextInput>(null);
 
   const [email, setEmail] = useState('');
@@ -52,8 +52,16 @@ export const LoginScreen = () => {
     }
   };
 
-  const comingSoon = (title: string) =>
-    Alert.alert(title, 'Please contact your household admin or visit the PFinanc web app to continue.');
+  const forgotPassword = () =>
+    Alert.alert('Forgot your password?', 'Ask the owner or an admin of your household to invite you again from Family settings. They can send a fresh invite code, which lets you set a new password.', [
+      { text: 'I have an invite code', onPress: () => setJoinModal(true) },
+      { text: 'OK', style: 'cancel' },
+    ]);
+  const createAccount = () =>
+    Alert.alert('Create an account', 'Accounts are created in the PFinanc web app by the person who runs your household. If someone invited you, tap "Have an invite code?" below.', [
+      { text: 'I have an invite code', onPress: () => setJoinModal(true) },
+      { text: 'OK', style: 'cancel' },
+    ]);
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -79,6 +87,12 @@ export const LoginScreen = () => {
         </LinearGradient>
 
         <View style={styles.card}>
+          {notice ? (
+            <Pressable onPress={clearNotice} style={styles.noticeBox} accessibilityRole="alert">
+              <MaterialIcons name="info-outline" size={18} color={colors.primary} />
+              <Text style={styles.noticeText}>{notice}</Text>
+            </Pressable>
+          ) : null}
           <Text style={styles.label}>Email</Text>
           <View style={styles.inputContainer}>
             <MaterialIcons name="mail-outline" size={20} color={colors.onSurfaceVariant} />
@@ -99,7 +113,7 @@ export const LoginScreen = () => {
 
           <View style={styles.labelRow}>
             <Text style={styles.label}>Password</Text>
-            <Pressable onPress={() => comingSoon('Reset password')} hitSlop={8}>
+            <Pressable onPress={() => forgotPassword()} hitSlop={8}>
               <Text style={styles.link}>Forgot?</Text>
             </Pressable>
           </View>
@@ -145,7 +159,7 @@ export const LoginScreen = () => {
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>New to PFinanc? </Text>
-          <Pressable onPress={() => comingSoon('Create account')} hitSlop={8}>
+          <Pressable onPress={() => createAccount()} hitSlop={8}>
             <Text style={styles.link}>Create an account</Text>
           </Pressable>
         </View>
@@ -195,6 +209,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceContainerLowest, borderWidth: 1, borderColor: 'rgba(193,200,194,0.4)',
     shadowColor: '#0b1c15', shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 8,
   },
+  noticeBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, marginBottom: 16, backgroundColor: colors.surfaceContainerLow },
+  noticeText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 13, color: colors.onSurface },
   label: { fontFamily: 'Inter_600SemiBold', fontSize: 12, color: colors.onSurfaceVariant, marginBottom: 8 },
   labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   inputContainer: {

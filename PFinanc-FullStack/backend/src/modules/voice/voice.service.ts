@@ -96,11 +96,12 @@ export function toDraft(raw: any, accounts: Named[], categories: Named[], today:
   };
 }
 
-const istToday = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+export const istToday = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
-async function callModel(model: string, apiKey: string, prompt: string, audio?: { base64: string; format: string }) {
+export async function callModel(model: string, apiKey: string, prompt: string, audio?: { base64: string; format: string }, image?: { base64: string; mime: string }) {
   const content: any[] = [{ type: 'text', text: prompt }];
   if (audio) content.push({ type: 'input_audio', input_audio: { data: audio.base64, format: audio.format } });
+  if (image) content.push({ type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}` } });
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {

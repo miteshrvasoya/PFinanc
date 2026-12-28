@@ -93,18 +93,24 @@ export const TransactionDetailsModal: React.FC<TransactionDetailsModalProps> = (
 
             {/* Action Row */}
             <View style={styles.actionRow}>
-              <Pressable style={styles.actionBtn} onPress={() => onEdit ? onEdit(data) : Alert.alert('Coming Soon', 'Edit functionality is under development.')}>
-                <MaterialIcons name="edit" size={17} color={colors.onSurface} />
-                <Text style={styles.actionBtnText}>Edit</Text>
-              </Pressable>
-              <Pressable style={styles.actionBtn} onPress={() => onDuplicate ? onDuplicate(data) : Alert.alert('Coming Soon', 'Duplicate functionality is under development.')}>
-                <MaterialIcons name="content-copy" size={17} color={colors.onSurface} />
-                <Text style={styles.actionBtnText}>Duplicate</Text>
-              </Pressable>
-              <Pressable style={styles.actionBtnError} onPress={() => onDelete ? onDelete(data.id) : Alert.alert('Delete', 'Delete action not implemented here.')}>
-                <MaterialIcons name="delete" size={17} color={colors.error} />
-                <Text style={styles.actionBtnTextError}>Delete</Text>
-              </Pressable>
+              {onEdit && (
+                <Pressable style={styles.actionBtn} onPress={() => onEdit(data)}>
+                  <MaterialIcons name="edit" size={17} color={colors.onSurface} />
+                  <Text style={styles.actionBtnText}>Edit</Text>
+                </Pressable>
+              )}
+              {onDuplicate && (
+                <Pressable style={styles.actionBtn} onPress={() => onDuplicate(data)}>
+                  <MaterialIcons name="content-copy" size={17} color={colors.onSurface} />
+                  <Text style={styles.actionBtnText}>Duplicate</Text>
+                </Pressable>
+              )}
+              {onDelete && (
+                <Pressable style={styles.actionBtnError} onPress={() => onDelete(data.id)}>
+                  <MaterialIcons name="delete" size={17} color={colors.error} />
+                  <Text style={styles.actionBtnTextError}>Delete</Text>
+                </Pressable>
+              )}
             </View>
           </ScrollView>
         </View>

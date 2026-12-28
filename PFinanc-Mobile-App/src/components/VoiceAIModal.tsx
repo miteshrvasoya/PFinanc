@@ -10,6 +10,8 @@ interface VoiceAIModalProps {
   onClose: () => void;
   /** Called after a transaction was saved, so screens can reload. */
   onSaved?: () => void;
+  /** When set, the sheet reads this receipt photo instead of listening: it fills the draft and the person checks it. */
+  receipt?: { base64: string; mime: string } | null;
 }
 
 type Named = { id: string; name: string; type?: string | null; category_type?: string | null };
@@ -35,7 +37,7 @@ const readBase64 = (uri: string) =>
 
 const fmtTime = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-export const VoiceAIModal: React.FC<VoiceAIModalProps> = ({ visible, onClose, onSaved }) => {
+export const VoiceAIModal: React.FC<VoiceAIModalProps> = ({ visible, onClose, onSaved, receipt }) => {
   const recorder = useAudioRecorder(RECORDING_OPTIONS);
   const recState = useAudioRecorderState(recorder, 250);
   const [mode, setMode] = useState<'voice' | 'text'>('voice');
@@ -61,6 +63,7 @@ export const VoiceAIModal: React.FC<VoiceAIModalProps> = ({ visible, onClose, on
   useEffect(() => {
     if (!visible) { if (recorder.isRecording) recorder.stop().catch(() => {}); return; }
     reset();
+    if (receipt) readReceipt();
     (async () => {
       try {
         const [a, c] = await Promise.all([apiClient.get('/api/accounts'), apiClient.get('/api/categories')]);
@@ -89,6 +92,18 @@ export const VoiceAIModal: React.FC<VoiceAIModalProps> = ({ visible, onClose, on
       applyDraft(res.data);
     } catch (e: any) {
       setError(e?.message || 'Could not understand that. Try again or type it.');
+    } finally { setBusy(null); }
+  };
+
+  const readReceipt = async () => {
+    if (!receipt) return;
+    setBusy('parsing'); setError(null);
+    try {
+      const res = await apiClient.post('/api/receipts/parse', { image_base64: receipt.base64, mime: receipt.mime });
+      if (!res?.success) throw new Error(res?.error?.message || 'Could not read the receipt.');
+      applyDraft(res.data);
+    } catch (e: any) {
+      setError(e?.message || 'Could not read the receipt. You can add it by hand instead.');
     } finally { setBusy(null); }
   };
 
@@ -162,15 +177,15 @@ export const VoiceAIModal: React.FC<VoiceAIModalProps> = ({ visible, onClose, on
             <View style={styles.headerLeft}>
               <View style={styles.headerIconWrapper}><MaterialIcons name="graphic-eq" size={16} color={colors.onPrimaryFixed} /></View>
               <View>
-                <Text style={styles.headerTitle}>Voice entry</Text>
-                <Text style={styles.headerSubtitle}>Speak in Gujarati, Hindi or English</Text>
+                <Text style={styles.headerTitle}>{receipt ? 'Scan receipt' : 'Voice entry'}</Text>
+                <Text style={styles.headerSubtitle}>{receipt ? 'Check what was read, then save' : 'Speak in Gujarati, Hindi or English'}</Text>
               </View>
             </View>
             <Pressable onPress={onClose} style={styles.closeButton}><MaterialIcons name="close" size={22} color={colors.onSurfaceVariant} /></Pressable>
           </View>
 
           <ScrollView style={styles.scrollContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <View style={styles.modeSwitcherRow}>
+            {!receipt && <View style={styles.modeSwitcherRow}>
               <View style={styles.modeSwitcher}>
                 {(['voice', 'text'] as const).map((m) => (
                   <Pressable key={m} style={[styles.modeBtn, mode === m && styles.modeBtnActive]} disabled={recording || working} onPress={() => setMode(m)}>
@@ -183,9 +198,15 @@ export const VoiceAIModal: React.FC<VoiceAIModalProps> = ({ visible, onClose, on
                 <MaterialIcons name="translate" size={14} color={colors.surfaceTint} />
                 <Text style={styles.langBadgeText}>ગુજરાતી / हिंदी / EN</Text>
               </View>
-            </View>
+            </View>}
+            {!!receipt && !draft && busy === 'parsing' && (
+              <View style={styles.listeningContainer}><ActivityIndicator color={colors.primary} /><Text style={styles.listeningSubtext}>Reading your receipt…</Text></View>
+            )}
+            {!!receipt && !draft && !busy && !!error && (
+              <Pressable style={[styles.primaryBtn, { marginBottom: 12 }]} onPress={readReceipt}><MaterialIcons name="refresh" size={20} color={colors.onPrimary} /><Text style={styles.primaryBtnText}>Try again</Text></Pressable>
+            )}
 
-            {!draft && mode === 'voice' && (
+            {!receipt && !draft && mode === 'voice' && (
               <View style={styles.listeningContainer}>
                 <View style={{ alignItems: 'center', gap: 12 }}>
                   <Pressable
@@ -205,7 +226,7 @@ export const VoiceAIModal: React.FC<VoiceAIModalProps> = ({ visible, onClose, on
               </View>
             )}
 
-            {!draft && mode === 'text' && (
+            {!receipt && !draft && mode === 'text' && (
               <View style={styles.listeningContainer}>
                 <TextInput
                   style={[styles.speechText, { minHeight: 70, textAlignVertical: 'top' }]}
@@ -231,11 +252,11 @@ export const VoiceAIModal: React.FC<VoiceAIModalProps> = ({ visible, onClose, on
               <>
                 <View style={styles.speechBubble}>
                   <MaterialIcons name="textsms" size={20} color={colors.surfaceTint} style={{ marginTop: 2 }} />
-                  <Text style={styles.speechText}>{draft.transcript ? `"${draft.transcript}"` : 'Typed note'}</Text>
+                  <Text style={styles.speechText}>{draft.transcript ? (receipt ? draft.transcript : `"${draft.transcript}"`) : 'Typed note'}</Text>
                 </View>
                 {lowConfidence && (
                   <Text style={[styles.budgetText, { marginTop: 8, color: colors.error }]}>
-                    {draft.amount == null ? 'No amount was heard. ' : ''}Please check the details before saving.
+                    {draft.amount == null ? (receipt ? 'No total could be read. ' : 'No amount was heard. ') : ''}Please check the details before saving.
                   </Text>
                 )}
 

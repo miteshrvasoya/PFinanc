@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
-import { comingSoon } from '../utils/notify';
-import { FamilyScopeModal } from '../components/FamilyScopeModal';
-import { InviteMemberModal } from '../components/InviteMemberModal';
+import { ServerSettingsModal } from '../components/ServerSettingsModal';
+import { HelpModal } from '../components/HelpModal';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { usePrivacy } from '../context/PrivacyContext';
@@ -13,14 +12,19 @@ import { PrivacyEye } from '../components/PrivacyEye';
 
 
 export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = ({ onNavigate }) => {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const [serverOpen, setServerOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const confirmLogout = () =>
+    Alert.alert('Sign out?', 'You will need your email and password to sign in again. Your data stays safe on the server.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => { logout(); } },
+    ]);
   const displayName = user?.name || 'Your account';
   const initials = displayName.split(' ').filter(Boolean).slice(0, 2).map((w: string) => w[0]?.toUpperCase()).join('') || 'U';
   const insets = useSafeAreaInsets();
   const { hidden: isPrivacyMasked } = usePrivacy();
   const [activeTab, setActiveTab] = useState<'personal' | 'family'>('family');
-  const [isScopeModalVisible, setIsScopeModalVisible] = useState(false);
-  const [isInviteModalVisible, setIsInviteModalVisible] = useState(false);
 
   const [netWorthPersonal, setNetWorthPersonal] = useState(0);
   const [netWorthFamily, setNetWorthFamily] = useState(0);
@@ -92,24 +96,13 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
                 <Text style={styles.userEmail}>{user?.email || ''}</Text>
               </View>
             </View>
-            <Pressable style={styles.scopeSelector} onPress={() => setIsScopeModalVisible(true)}>
-              <MaterialIcons name="groups" size={16} color={colors.primary} />
-              <Text style={styles.scopeSelectorText}>Whole Family</Text>
-              <MaterialIcons name="expand-more" size={16} color={colors.onSurfaceVariant} />
+            <Pressable style={styles.scopeSelector} onPress={() => setActiveTab(activeTab === 'family' ? 'personal' : 'family')} accessibilityLabel="Switch between whole family and only me">
+              <MaterialIcons name={activeTab === 'family' ? 'groups' : 'person'} size={16} color={colors.primary} />
+              <Text style={styles.scopeSelectorText}>{activeTab === 'family' ? 'Whole Family' : 'Only Me'}</Text>
+              <MaterialIcons name="swap-horiz" size={16} color={colors.onSurfaceVariant} />
             </Pressable>
           </View>
 
-          <View style={styles.searchContainer}>
-            <MaterialIcons name="search" size={18} color={colors.onSurfaceVariant} style={styles.searchIcon} />
-            <TextInput 
-              style={styles.searchInput}
-              placeholder="Search accounts, insights, settings..."
-              placeholderTextColor="rgba(65, 72, 68, 0.7)"
-            />
-            <View style={styles.searchShortcut}>
-              <Text style={styles.searchShortcutText}>⌘K</Text>
-            </View>
-          </View>
         </View>
 
         {/* Personal vs Family Finances Switcher Tile */}
@@ -252,14 +245,14 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
               <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
             </Pressable>
             <View style={styles.divider} />
-            <Pressable style={styles.moduleItem} onPress={() => setIsInviteModalVisible(true)}>
+            <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('familyMember')}>
               <View style={styles.moduleItemLeft}>
                 <View style={[styles.moduleIconBox, { backgroundColor: 'rgba(192, 236, 214, 0.4)' }]}>
                   <MaterialIcons name="person-add" size={22} color={colors.primaryContainer} />
                 </View>
                 <View>
                   <Text style={styles.moduleItemTitle}>Invite Family Member</Text>
-                  <Text style={styles.moduleItemDesc}>Send invitation via Phone/Email</Text>
+                  <Text style={styles.moduleItemDesc}>Invite by email and choose what they can see</Text>
                 </View>
               </View>
               <MaterialIcons name="arrow-forward" size={20} color={colors.primaryContainer} />
@@ -514,33 +507,51 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
               <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
             </Pressable>
             <View style={styles.divider} />
-            <Pressable style={styles.moduleItem} onPress={() => comingSoon('Palette')}>
+            <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('audit')}>
               <View style={styles.moduleItemLeft}>
                 <View style={styles.moduleIconBox}>
-                  <MaterialIcons name="palette" size={22} color={colors.primaryContainer} />
+                  <MaterialIcons name="history" size={22} color={colors.primaryContainer} />
                 </View>
                 <View>
-                  <Text style={styles.moduleItemTitle}>Appearance</Text>
-                  <Text style={styles.moduleItemDesc}>System, Light, Dark mode, reduced motion</Text>
+                  <Text style={styles.moduleItemTitle}>Activity log</Text>
+                  <Text style={styles.moduleItemDesc}>Who added, changed or removed what</Text>
                 </View>
               </View>
               <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
             </Pressable>
             <View style={styles.divider} />
-            <Pressable style={styles.moduleItem} onPress={() => comingSoon('Code')}>
+            <Pressable style={styles.moduleItem} onPress={() => setServerOpen(true)}>
+              <View style={styles.moduleItemLeft}>
+                <View style={styles.moduleIconBox}>
+                  <MaterialIcons name="wifi" size={22} color={colors.primaryContainer} />
+                </View>
+                <View>
+                  <Text style={styles.moduleItemTitle}>Server & connection</Text>
+                  <Text style={styles.moduleItemDesc}>Change the server address and test the connection</Text>
+                </View>
+              </View>
+              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable style={styles.moduleItem} onPress={() => setHelpOpen(true)}>
               <View style={styles.moduleItemLeft}>
                 <View style={styles.moduleIconBox}>
                   <MaterialIcons name="code" size={22} color={colors.primaryContainer} />
                 </View>
                 <View>
-                  <Text style={styles.moduleItemTitle}>Help & Open Source</Text>
-                  <Text style={styles.moduleItemDesc}>Documentation, FAQ, GitHub repo, privacy policy</Text>
+                  <Text style={styles.moduleItemTitle}>Help & FAQ</Text>
+                  <Text style={styles.moduleItemDesc}>Common questions, privacy facts, source code</Text>
                 </View>
               </View>
               <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
             </Pressable>
           </View>
         </View>
+
+        <Pressable style={styles.signOutBtn} onPress={confirmLogout} accessibilityRole="button" accessibilityLabel="Sign out">
+          <MaterialIcons name="logout" size={20} color="#ba1a1a" />
+          <Text style={styles.signOutText}>Sign out</Text>
+        </Pressable>
 
         {/* Footer Signature */}
         <View style={styles.footerSignature}>
@@ -553,13 +564,15 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
       </ScrollView>
 
       {/* Modals */}
-      <FamilyScopeModal visible={isScopeModalVisible} onClose={() => setIsScopeModalVisible(false)} />
-      <InviteMemberModal visible={isInviteModalVisible} onClose={() => setIsInviteModalVisible(false)} />
+      <ServerSettingsModal visible={serverOpen} onClose={() => setServerOpen(false)} />
+      <HelpModal visible={helpOpen} onClose={() => setHelpOpen(false)} />
     </View>
   );
 };
 
 const styles = StyleSheet.create({
+  signOutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginHorizontal: 20, marginTop: 24, paddingVertical: 14, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(186,26,26,0.35)', backgroundColor: 'rgba(186,26,26,0.06)' },
+  signOutText: { fontFamily: 'Inter_700Bold', fontSize: 15, color: '#ba1a1a' },
   container: {
     flex: 1,
     backgroundColor: colors.background,

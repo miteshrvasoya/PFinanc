@@ -38,6 +38,13 @@
     "plugins": [
       "@react-native-community/datetimepicker",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "PFinanc uses the camera so you can photograph a receipt and add it as an expense.",
+          "photosPermission": "PFinanc reads a receipt photo you choose so it can fill in the expense."
+        }
+      ],
+      [
         "expo-audio",
         { "microphonePermission": "PFinanc uses the microphone so you can speak a transaction instead of typing it." }
       ],

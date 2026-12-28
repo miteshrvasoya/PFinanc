@@ -17,13 +17,13 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
     try {
       const hasHardware = await LocalAuthentication.hasHardwareAsync();
       if (!hasHardware) {
-        setError("Biometric hardware not found.");
+        onUnlock(); // no lock on this phone to ask for; Security settings explain how to protect the app
         return;
       }
 
       const isEnrolled = await LocalAuthentication.isEnrolledAsync();
       if (!isEnrolled) {
-        setError("No biometrics enrolled on this device.");
+        onUnlock(); // the phone has no fingerprint, face or PIN set up, so there is nothing to ask for
         return;
       }
 

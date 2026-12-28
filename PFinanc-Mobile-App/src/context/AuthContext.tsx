@@ -1,6 +1,6 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { apiClient } from '../api/client';
+import { refreshSession, setSessionEndedHandler, setTokenRefreshedHandler } from '../api/client';
 
 interface User {
   id: string;
@@ -14,6 +14,9 @@ interface AuthContextType {
   token: string | null;
   householdId: string | null;
   isLoading: boolean;
+  /** Why the person was signed out (for example an expired session), shown once on the sign-in screen. */
+  notice: string | null;
+  clearNotice: () => void;
   login: (token: string, user: User, householdId?: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -23,6 +26,8 @@ const AuthContext = createContext<AuthContextType>({
   token: null,
   householdId: null,
   isLoading: true,
+  notice: null,
+  clearNotice: () => {},
   login: async () => {},
   logout: async () => {},
 });
@@ -34,6 +39,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setToken] = useState<string | null>(null);
   const [householdId, setHouseholdId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const endSession = (reason?: string) => {
+    if (reason) setNotice(reason);
+    AsyncStorage.multiRemove(['auth_token', 'auth_user', 'household_id']).catch(() => undefined);
+    setToken(null); setUser(null); setHouseholdId(null);
+  };
+
+  useEffect(() => {
+    setSessionEndedHandler((reason) => endSession(reason));
+    setTokenRefreshedHandler((t) => setToken(t));
+    return () => { setSessionEndedHandler(null); setTokenRefreshedHandler(null); };
+  }, []);
 
   useEffect(() => {
     const loadAuthData = async () => {
@@ -46,6 +64,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setToken(storedToken);
           setUser(JSON.parse(storedUser));
           setHouseholdId(storedHousehold);
+          // Renew the sign-in in the background so a long absence never ends in an error. Only a "no" from the server signs out.
+          refreshSession().then((r) => { if (r === 'rejected') endSession('Your session has expired. Please sign in again.'); });
         }
       } catch (error) {
         console.error('Failed to load auth data', error);
@@ -67,6 +87,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(newToken);
       setUser(userData);
       setHouseholdId(newHouseholdId || null);
+      setNotice(null);
     } catch (error) {
       console.error('Failed to save auth data', error);
     }
@@ -86,7 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, householdId, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, token, householdId, isLoading, notice, clearNotice: () => setNotice(null), login, logout }}>
       {children}
     </AuthContext.Provider>
   );

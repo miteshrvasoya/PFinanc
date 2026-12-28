@@ -5,17 +5,24 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { vaultApi } from '../api/vault';
 import { VaultCrypto } from '../utils/VaultCrypto';
+import * as Clipboard from 'expo-clipboard';
 export const AddPasswordScreen: React.FC<{ onBack?: () => void; onNavigate?: (screen: string) => void }> = ({ onBack, onNavigate }) => {
   const insets = useSafeAreaInsets();
 
-  const [serviceName, setServiceName] = useState('HDFC NetBanking');
+  const [serviceName, setServiceName] = useState('');
   const [category, setCategory] = useState('Banking');
   const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('Tr@nqu1l!PFin#2025');
+  const [password, setPassword] = useState('');
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
-  const [showOptional, setShowOptional] = useState(true);
-  const [url, setUrl] = useState('https://netbanking.hdfcbank.com');
-  const [notes, setNotes] = useState("Customer ID: 8940211 • Security question answer for mother's maiden name");
+  const [showOptional, setShowOptional] = useState(false);
+  const [url, setUrl] = useState('');
+  const [notes, setNotes] = useState('');
+
+  const generate = () => { setPassword(VaultCrypto.generatePassword(16)); setIsPasswordVisible(true); };
+  const pasteUsername = async () => { const t = await Clipboard.getStringAsync(); if (t) setUsername(t.trim()); };
+  const copyUsername = async () => { if (username) await Clipboard.setStringAsync(username); };
+  const score = (() => { let n = 0; if (password.length >= 8) n++; if (password.length >= 12) n++; if (/[a-z]/.test(password) && /[A-Z]/.test(password)) n++; if (/\d/.test(password) && /[^A-Za-z0-9]/.test(password)) n++; return password ? n : 0; })();
+  const scoreLabel = !password ? 'Enter a password' : score >= 4 ? 'Strong' : score >= 2 ? 'Fair' : 'Weak';
 
   return (
     <KeyboardAvoidingView
@@ -121,8 +128,8 @@ export const AddPasswordScreen: React.FC<{ onBack?: () => void; onNavigate?: (sc
               placeholderTextColor={colors.outline}
             />
             <View style={styles.inputActions}>
-              <TouchableOpacity style={styles.actionBtn}><MaterialIcons name="content-paste" size={18} color={colors.onSurfaceVariant} /></TouchableOpacity>
-              <TouchableOpacity style={styles.actionBtn}><MaterialIcons name="content-copy" size={18} color={colors.onSurfaceVariant} /></TouchableOpacity>
+              <TouchableOpacity style={styles.actionBtn} onPress={pasteUsername}><MaterialIcons name="content-paste" size={18} color={colors.onSurfaceVariant} /></TouchableOpacity>
+              <TouchableOpacity style={styles.actionBtn} onPress={copyUsername}><MaterialIcons name="content-copy" size={18} color={colors.onSurfaceVariant} /></TouchableOpacity>
             </View>
           </View>
         </View>
@@ -130,7 +137,7 @@ export const AddPasswordScreen: React.FC<{ onBack?: () => void; onNavigate?: (sc
         <View style={styles.fieldGroup}>
           <View style={styles.labelRow}>
             <Text style={styles.label}>Password <Text style={styles.asterisk}>*</Text></Text>
-            <TouchableOpacity style={styles.generateBtnRow}>
+            <TouchableOpacity style={styles.generateBtnRow} onPress={generate}>
               <MaterialIcons name="auto-awesome" size={14} color={colors.primary} />
               <Text style={styles.generateBtnText}>Generate strong password</Text>
             </TouchableOpacity>
@@ -148,7 +155,7 @@ export const AddPasswordScreen: React.FC<{ onBack?: () => void; onNavigate?: (sc
               <TouchableOpacity style={styles.actionBtn} onPress={() => setIsPasswordVisible(!isPasswordVisible)}>
                 <MaterialIcons name={isPasswordVisible ? "visibility-off" : "visibility"} size={18} color={colors.onSurfaceVariant} />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.actionBtn}>
+              <TouchableOpacity style={styles.actionBtn} onPress={generate} accessibilityLabel="Generate password">
                 <MaterialIcons name="key" size={18} color={colors.primary} />
               </TouchableOpacity>
             </View>
@@ -159,15 +166,12 @@ export const AddPasswordScreen: React.FC<{ onBack?: () => void; onNavigate?: (sc
             <View style={styles.strengthHeader}>
               <View style={styles.strengthHeaderLeft}>
                 <View style={styles.strengthDot} />
-                <Text style={styles.strengthText}>Strong • 16 chars</Text>
+                <Text style={styles.strengthText}>{scoreLabel}{password ? ` • ${password.length} chars` : ''}</Text>
               </View>
-              <Text style={styles.strengthSubtext}>Institutional grade</Text>
+              <Text style={styles.strengthSubtext}>{score >= 4 ? 'Hard to guess' : 'Longer and mixed is stronger'}</Text>
             </View>
             <View style={styles.strengthBars}>
-              <View style={[styles.strengthBar, { backgroundColor: colors.primaryContainer }]} />
-              <View style={[styles.strengthBar, { backgroundColor: colors.primaryContainer }]} />
-              <View style={[styles.strengthBar, { backgroundColor: colors.primaryContainer }]} />
-              <View style={[styles.strengthBar, { backgroundColor: colors.primaryContainer }]} />
+              {[0, 1, 2, 3].map((i) => <View key={i} style={[styles.strengthBar, { backgroundColor: i < score ? (score >= 4 ? colors.primaryContainer : score >= 2 ? colors.secondary : colors.error) : colors.surfaceContainerHigh }]} />)}
             </View>
           </View>
         </View>

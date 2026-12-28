@@ -25,6 +25,8 @@ export const config = {
     // Dev/test-only fallback; production refuses to start without a real JWT_SECRET (see above).
     secret: process.env.JWT_SECRET || 'dev-only-insecure-secret-change-me',
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    // An expired token can still be swapped for a new one within this many days of expiring (the apps do it silently); after that the person signs in again.
+    refreshGraceDays: Math.max(0, parseInt(process.env.JWT_REFRESH_GRACE_DAYS || '90', 10) || 90),
   },
   openRouter: {
     apiKey: process.env.OPENROUTER_API_KEY,
@@ -39,6 +41,11 @@ export const config = {
     model: process.env.VOICE_MODEL || 'google/gemini-2.5-flash',
     // Optional second model tried when the first one fails (for example a free model that is rate limited).
     fallbackModel: process.env.VOICE_FALLBACK_MODEL || '',
+  },
+  // Receipt scanning needs a model that accepts images.
+  receipts: {
+    model: process.env.RECEIPT_MODEL || process.env.VOICE_MODEL || 'google/gemini-2.5-flash',
+    fallbackModel: process.env.RECEIPT_FALLBACK_MODEL || process.env.VOICE_FALLBACK_MODEL || '',
   },
   aiProviders: {
     openAiApiKey: process.env.OPENAI_API_KEY,

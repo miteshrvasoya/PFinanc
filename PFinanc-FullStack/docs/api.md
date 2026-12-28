@@ -15,6 +15,7 @@ All API endpoints return standard JSON responses with HTTP status codes and unif
 * `POST /api/auth/register` — Register a new user and create default household
 * `POST /api/auth/login` — Sign in and receive JWT token
 * `GET /api/auth/me` — Get current user profile and active households
+* `POST /api/auth/refresh` — Swap the `Authorization: Bearer` token for a fresh one. An expired token is still accepted for `JWT_REFRESH_GRACE_DAYS` (default 90) after it expired, so an app opened after a long absence renews itself instead of failing. Later, or for a forged token or a deactivated user, it returns `401` (`TOKEN_EXPIRED`, `INVALID_TOKEN` or `USER_NOT_FOUND`). Any protected route answers an expired token with `401 TOKEN_EXPIRED` and the plain message "Your session has expired. Please sign in again."
 
 ## 2. Households & Access Control
 * `GET /api/households/:householdId` — Get household details and members list
@@ -226,3 +227,9 @@ Financial years are addressed by the year they start in: `?fy=2025` is FY 2025-2
 **Rules used** (FY 2025-26, individual under 60): listed equity and equity funds: short-term (12 months or less) 20%, long-term 12.5% above ₹1.25 lakh a year (15% and 10% above ₹1 lakh for sales before 23 July 2024); short-term losses set off against any gain, long-term losses against long-term gains only. Gold ETFs: short-term at slab, long-term (over 12 months) 12.5%. Debt and international funds bought from 1 April 2023: slab rate. Gains taxed at slab rate are added to income in the planner. Old regime: ₹50,000 standard deduction, 80C (₹1.5 lakh), 80CCD(1B) (₹50,000), 80D (limit set in the profile), home loan interest (₹2 lakh), HRA and others. New regime: ₹75,000 standard deduction and tax-free up to ₹12 lakh of taxable income, with relief just above. Plus 4% cess. The fund tax class is guessed from its name; a security can override it with `metadata.taxClass` (`EQUITY`, `NON_EQUITY` or `GOLD_LISTED`).
 
 **Not covered:** indexation, grandfathering of equity bought before 1 Feb 2018, losses brought forward from earlier years, surcharge on capital gains, F&O and intraday trades, physical gold and real estate. The numbers are an estimate to plan with, not a filed return.
+
+## Budgets, receipts and activity log
+* `GET /api/budgets/status` — every budget with what was spent against it in its current week, month or year: `{ amount, spent, remaining, percent, window_start, window_end }`. A category budget also counts its sub-categories; a budget with no category counts all spending. Members only count accounts they can see. Create, edit and delete use `POST /api/budgets`, `PATCH /api/budgets/:id` and `DELETE /api/budgets/:id`.
+* `POST /api/receipts/parse` — `{ image_base64, mime }` (JPEG, PNG or WebP, up to about 6 MB) returns a draft expense (`amount`, `merchant_name`, `transaction_date`, `category_id`, `account_id`, `confidence`). Nothing is saved; the app saves through `POST /api/transactions` after the person checks it. Needs `OPENROUTER_API_KEY`; the model is `RECEIPT_MODEL` (defaults to `VOICE_MODEL`). Gated by the `use_ai` switch. Without a key it returns `503 RECEIPT_NOT_CONFIGURED`.
+* `GET /api/audit?limit=&offset=&action=&entity=` — who added, changed or removed what. Owners and admins see the whole household; members and viewers see only their own changes. Returns `{ items: [{ id, entity, action, by, at, summary }], hasMore, scope }`.
+

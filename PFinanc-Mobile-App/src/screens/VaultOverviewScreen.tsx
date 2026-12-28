@@ -5,12 +5,16 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { vaultApi, VaultItem } from '../api/vault';
 import { VaultCrypto } from '../utils/VaultCrypto';
+import { selectVaultItem } from '../utils/vaultSelection';
+
+const CATS = ['All', 'Banking', 'Investments', 'Insurance', 'Utilities', 'Other'];
 
 export const VaultOverviewScreen: React.FC<{ onBack?: () => void; onNavigate?: (screen: string) => void }> = ({ onBack, onNavigate }) => {
   const insets = useSafeAreaInsets();
   const [activeCategory, setActiveCategory] = useState('All');
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
 
   // In production, the masterKey should be stored securely in context/memory after PIN unlock
   const DEV_MASTER_KEY = VaultCrypto.deriveKey('123456', 'pfinanc_salt');
@@ -33,7 +37,8 @@ export const VaultOverviewScreen: React.FC<{ onBack?: () => void; onNavigate?: (
               updated: new Date(item.updatedAt).toLocaleDateString(),
               auth: false,
               shareable: item.isShared,
-              raw: parsed
+              raw: parsed,
+              stored: { id: item._id, category: item.category, encryptedData: item.encryptedData, iv: item.iv, authTag: item.authTag, updatedAt: item.updatedAt }
             };
           } catch (err) {
             console.error('Decryption failed for item', item._id);
@@ -49,6 +54,9 @@ export const VaultOverviewScreen: React.FC<{ onBack?: () => void; onNavigate?: (
     };
     fetchVault();
   }, []);
+
+  const q = query.trim().toLowerCase();
+  const shown = items.filter((i) => (activeCategory === 'All' || i.category === activeCategory) && (!q || `${i.title} ${i.username}`.toLowerCase().includes(q)));
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -69,11 +77,7 @@ export const VaultOverviewScreen: React.FC<{ onBack?: () => void; onNavigate?: (
         </TouchableOpacity>
         
         <View style={styles.appBarActions}>
-          <View style={styles.timerPill}>
-            <MaterialIcons name="lock-open" size={14} color={colors.primaryContainer} />
-            <Text style={styles.timerText}>1m</Text>
-          </View>
-          <TouchableOpacity style={styles.iconButton}>
+          <TouchableOpacity style={styles.iconButton} onPress={() => onNavigate?.('security')} accessibilityLabel="Security settings">
             <MaterialIcons name="settings" size={20} color={colors.onSurfaceVariant} />
           </TouchableOpacity>
         </View>
@@ -104,29 +108,30 @@ export const VaultOverviewScreen: React.FC<{ onBack?: () => void; onNavigate?: (
             style={styles.searchInput}
             placeholder="Search logins, banks, portals..."
             placeholderTextColor={colors.outline}
+            value={query}
+            onChangeText={setQuery}
+            autoCapitalize="none"
+            autoCorrect={false}
           />
-          <MaterialIcons name="mic" size={18} color={colors.outline} style={styles.micIcon} />
+          {query ? <TouchableOpacity onPress={() => setQuery('')} hitSlop={10}><MaterialIcons name="close" size={18} color={colors.outline} style={styles.micIcon} /></TouchableOpacity> : null}
         </View>
 
         {/* Categories */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesScroll}>
-          <CategoryChip title="All" count="6" active={activeCategory === 'All'} onPress={() => setActiveCategory('All')} />
-          <CategoryChip title="Banking" icon="account-balance" count="2" active={activeCategory === 'Banking'} onPress={() => setActiveCategory('Banking')} />
-          <CategoryChip title="Investments" icon="show-chart" count="2" active={activeCategory === 'Investments'} onPress={() => setActiveCategory('Investments')} />
-          <CategoryChip title="Utilities" icon="electric-bolt" count="1" active={activeCategory === 'Utilities'} onPress={() => setActiveCategory('Utilities')} />
-          <CategoryChip title="Personal" icon="person" count="1" active={activeCategory === 'Personal'} onPress={() => setActiveCategory('Personal')} />
+          {CATS.map((c) => (
+            <CategoryChip key={c} title={c} count={String(c === 'All' ? items.length : items.filter((i) => i.category === c).length)} active={activeCategory === c} onPress={() => setActiveCategory(c)} />
+          ))}
         </ScrollView>
 
         {/* Viewing Scope Toggle */}
         <View style={styles.scopeToggleRow}>
-          <TouchableOpacity style={styles.scopeToggleBtn}>
+          <View style={styles.scopeToggleBtn}>
             <MaterialIcons name="badge" size={16} color={colors.primary} />
-            <Text style={styles.scopeToggleText}>Viewing: Your Credentials</Text>
+            <Text style={styles.scopeToggleText}>Your credentials</Text>
             <View style={styles.scopeCountBadge}>
-              <Text style={styles.scopeCountText}>6</Text>
+              <Text style={styles.scopeCountText}>{items.length}</Text>
             </View>
-            <MaterialIcons name="expand-more" size={16} color={colors.outline} />
-          </TouchableOpacity>
+          </View>
           <View style={styles.privateStatus}>
             <View style={styles.pulseDot} />
             <Text style={styles.privateStatusText}>Private Vault</Text>
@@ -135,8 +140,8 @@ export const VaultOverviewScreen: React.FC<{ onBack?: () => void; onNavigate?: (
 
         {/* Cards */}
         <View style={styles.cardsList}>
-          {items.map(item => (
-            <TouchableOpacity key={item.id} style={styles.card} onPress={() => onNavigate?.('passwordDetails')}>
+          {shown.map(item => (
+            <TouchableOpacity key={item.id} style={styles.card} onPress={() => { selectVaultItem(item.stored); onNavigate?.('passwordDetails'); }}>
               <View style={styles.cardTop}>
                 <View style={styles.cardHeaderLeft}>
                   <View style={[styles.cardIconBox, { backgroundColor: item.color + '1A', borderColor: item.color + '33' }]}>
@@ -184,21 +189,11 @@ export const VaultOverviewScreen: React.FC<{ onBack?: () => void; onNavigate?: (
           ))}
         </View>
 
-        {/* Invite Tile */}
-        <View style={styles.inviteTile}>
-          <View style={styles.inviteLeft}>
-            <View style={styles.inviteIconBox}>
-              <MaterialIcons name="group-add" size={18} color={colors.primaryContainer} />
-            </View>
-            <View>
-              <Text style={styles.inviteTitle}>Add Family Member Access</Text>
-              <Text style={styles.inviteDesc}>Securely delegate utilities</Text>
-            </View>
-          </View>
-          <TouchableOpacity style={styles.inviteBtn}>
-            <Text style={styles.inviteBtnText}>Invite</Text>
-          </TouchableOpacity>
-        </View>
+        {!loading && shown.length === 0 && (
+          <Text style={{ textAlign: 'center', color: colors.onSurfaceVariant, marginTop: 24, fontSize: 13 }}>
+            {items.length === 0 ? 'No logins saved yet. Tap Add Password to store your first one.' : 'Nothing matches that search.'}
+          </Text>
+        )}
       </ScrollView>
 
       {/* FAB */}

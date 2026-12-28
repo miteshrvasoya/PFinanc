@@ -1,945 +1,193 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Switch } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, RefreshControl, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
-import { comingSoon } from '../utils/notify';
+import { apiClient } from '../api/client';
+import { inr } from '../utils/money';
 
+type Period = 'WEEKLY' | 'MONTHLY' | 'YEARLY';
+interface Budget { id: string; category_id: string | null; category_name: string | null; amount: number; period: Period; spent: number; remaining: number; percent: number }
+interface Category { id: string; name: string; type: string }
+interface Form { id?: string; categoryId: string | null; amount: string; period: Period; error: string; saving: boolean }
+
+const PERIODS: Array<[Period, string]> = [['WEEKLY', 'Weekly'], ['MONTHLY', 'Monthly'], ['YEARLY', 'Yearly']];
+const periodWord = (p: Period) => (p === 'WEEKLY' ? 'this week' : p === 'YEARLY' ? 'this year' : 'this month');
+const tone = (pct: number) => (pct >= 100 ? colors.error : pct >= 80 ? colors.secondary : colors.primaryContainer);
+
+/** Spending limits per category, measured against what was really spent this week, month or year. */
 export const BudgetsScreen: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
-  const hideBal = false;
   const insets = useSafeAreaInsets();
-  const [rule1, setRule1] = useState(true);
-  const [rule2, setRule2] = useState(true);
-  const [rule3, setRule3] = useState(true);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [cats, setCats] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState<Form | null>(null);
+  const [confirmId, setConfirmId] = useState('');
+
+  const load = useCallback(async (soft = false) => {
+    if (!soft) setLoading(true);
+    setError('');
+    try {
+      const [b, c] = await Promise.all([apiClient.get('/api/budgets/status'), apiClient.get('/api/categories')]);
+      setBudgets(b?.data || []);
+      setCats((c?.data || []).filter((x: Category) => x.type === 'EXPENSE' || x.type === 'BOTH'));
+    } catch (e: any) { setError(e?.message || 'Could not load your budgets.'); }
+    finally { setLoading(false); setRefreshing(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const save = async () => {
+    if (!form) return;
+    const amount = Number(form.amount.replace(/,/g, ''));
+    if (!Number.isFinite(amount) || amount <= 0) return setForm({ ...form, error: 'Enter the limit in rupees, like 5000.' });
+    setForm({ ...form, error: '', saving: true });
+    try {
+      const body = { category_id: form.categoryId, amount, period: form.period };
+      if (form.id) await apiClient.patch(`/api/budgets/${form.id}`, body); else await apiClient.post('/api/budgets', body);
+      setForm(null);
+      await load(true);
+    } catch (e: any) {
+      const m: string = e?.message || '';
+      setForm({ ...form, saving: false, error: /unique|duplicate|already/i.test(m) ? 'You already have a budget for this category and period. Edit that one instead.' : m || 'Could not save. Try again.' });
+    }
+  };
+
+  const remove = async (id: string) => {
+    try { await apiClient.delete(`/api/budgets/${id}`); setConfirmId(''); await load(true); }
+    catch (e: any) { setError(e?.message || 'Could not delete this budget.'); }
+  };
+
+  const monthly = budgets.filter((b) => b.period === 'MONTHLY');
+  const totalLimit = monthly.reduce((s, b) => s + b.amount, 0);
+  const totalSpent = monthly.reduce((s, b) => s + b.spent, 0);
+  const totalPct = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Top Header */}
       <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Pressable style={styles.backBtn} onPress={onBack}>
-            <MaterialIcons name="arrow-back" size={20} color={colors.primary} />
-          </Pressable>
-          <View>
-            <Text style={styles.headerTitle}>Categories & Budgets</Text>
-            <Text style={styles.headerSubtitle}>Monthly Envelopes • Spending Limits</Text>
-          </View>
+        <Pressable style={styles.backBtn} onPress={onBack} accessibilityLabel="Back"><MaterialIcons name="arrow-back" size={20} color={colors.primary} /></Pressable>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title}>Budgets</Text>
+          <Text style={styles.subtitle}>Spending limits per category</Text>
         </View>
-        <View style={styles.headerRight}>
-          <Pressable style={styles.newBtn} onPress={() => comingSoon('New')}>
-            <MaterialIcons name="add" size={16} color={colors.onPrimary} />
-            <Text style={styles.newBtnText}>New</Text>
-          </Pressable>
-          <Pressable style={styles.filterBtn} onPress={() => comingSoon('Tune')}>
-            <MaterialIcons name="tune" size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
-        </View>
+        <Pressable style={styles.newBtn} onPress={() => setForm({ categoryId: null, amount: '', period: 'MONTHLY', error: '', saving: false })}>
+          <MaterialIcons name="add" size={16} color={colors.onPrimary} /><Text style={styles.newBtnText}>New</Text>
+        </Pressable>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        
-        {/* Monthly Budget Health Overview */}
-        <View style={styles.heroCard}>
-          <View style={styles.heroGlow1} />
-          <View style={styles.heroGlow2} />
-          
-          <View style={styles.heroHeader}>
-            <View>
-              <Text style={styles.heroLabel}>Active Fiscal Cycle • March</Text>
-              <View style={styles.heroBalanceRow}>
-                <Text style={styles.heroBalance}>{hideBal ? '₹ ••••' : '₹1,45,000'}</Text>
-                <Text style={styles.heroBalanceSub}>allocated</Text>
+      {loading ? <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} /> : (
+        <ScrollView contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 120 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} />}>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+
+          {monthly.length > 0 && (
+            <View style={styles.hero}>
+              <Text style={styles.heroLabel}>Monthly budgets in total</Text>
+              <Text style={styles.heroValue}>{inr(totalSpent)} <Text style={styles.heroOf}>of {inr(totalLimit)}</Text></Text>
+              <View style={styles.track}><View style={[styles.fill, { width: `${Math.min(100, totalPct)}%`, backgroundColor: totalPct >= 100 ? '#ffb4ab' : colors.primaryFixed }]} /></View>
+              <Text style={styles.heroNote}>{totalSpent <= totalLimit ? `${inr(totalLimit - totalSpent)} left this month` : `${inr(totalSpent - totalLimit)} over this month`}</Text>
+            </View>
+          )}
+
+          {form && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>{form.id ? 'Edit budget' : 'New budget'}</Text>
+              <Text style={styles.label}>Category</Text>
+              <View style={styles.chips}>
+                <Chip label="All spending" on={form.categoryId === null} onPress={() => setForm({ ...form, categoryId: null })} />
+                {cats.map((c) => <Chip key={c.id} label={c.name} on={form.categoryId === c.id} onPress={() => setForm({ ...form, categoryId: c.id })} />)}
+              </View>
+              <Text style={styles.label}>Limit (₹)</Text>
+              <TextInput style={styles.input} keyboardType="numeric" placeholder="5000" placeholderTextColor={colors.outline} value={form.amount} onChangeText={(v) => setForm({ ...form, amount: v })} />
+              <Text style={styles.label}>Resets</Text>
+              <View style={styles.chips}>{PERIODS.map(([p, l]) => <Chip key={p} label={l} on={form.period === p} onPress={() => setForm({ ...form, period: p })} />)}</View>
+              {form.error ? <Text style={styles.error}>{form.error}</Text> : null}
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+                <Pressable style={[styles.btn, { flex: 1 }]} onPress={save} disabled={form.saving}>{form.saving ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.btnText}>Save</Text>}</Pressable>
+                <Pressable style={[styles.btn, styles.btnGhost]} onPress={() => setForm(null)}><Text style={[styles.btnText, { color: colors.onSurfaceVariant }]}>Cancel</Text></Pressable>
               </View>
             </View>
-            <View style={styles.daysBadge}>
-              <View style={styles.daysDot} />
-              <Text style={styles.daysBadgeText}>9 Days Remaining</Text>
-            </View>
-          </View>
+          )}
 
-          <View style={styles.progressSection}>
-            <View style={styles.progressTextRow}>
-              <Text style={styles.progressTextLeft}>Spent so far: <Text style={styles.progressTextBold}>₹98,420</Text> (68%)</Text>
-              <Text style={styles.progressTextRight}>₹46,580 buffer</Text>
+          {budgets.length === 0 && !form && (
+            <View style={styles.empty}>
+              <MaterialIcons name="savings" size={36} color={colors.outline} />
+              <Text style={styles.emptyTitle}>No budgets yet</Text>
+              <Text style={styles.emptyText}>Set a limit for something like Groceries or Eating out and see how much is left as you spend.</Text>
             </View>
-            <View style={styles.progressBarTrack}>
-              <View style={[styles.progressBarFill, { width: '68%' }]} />
-            </View>
-          </View>
+          )}
 
-          <View style={styles.heroFooter}>
-            <View style={styles.heroFooterLeft}>
-              <MaterialIcons name="arrow-back-ios" size={12} color={colors.primaryFixedDim} />
-              <Text style={styles.heroFooterText}>On Track: ₹46,580 safe buffer</Text>
-            </View>
-            <Pressable style={styles.rolloverBtn} onPress={() => comingSoon('Rollover Surplus')}>
-              <Text style={styles.rolloverBtnText}>Rollover Surplus</Text>
-              <MaterialIcons name="arrow-forward" size={14} color={colors.onPrimary} />
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Group 1: Essential & Household */}
-        <View style={styles.groupSection}>
-          <View style={styles.groupHeader}>
-            <View style={styles.groupHeaderLeft}>
-              <View style={[styles.groupLine, { backgroundColor: colors.primary }]} />
-              <Text style={styles.groupTitle}>Essential & Household</Text>
-            </View>
-            <View style={styles.groupBadge}>
-              <Text style={styles.groupBadgeText}>Shared Pool</Text>
-            </View>
-          </View>
-
-          {/* Groceries */}
-          <View style={styles.categoryCard}>
-            <View style={styles.categoryHeader}>
-              <View style={styles.categoryHeaderLeft}>
-                <View style={styles.categoryIconBox}>
-                  <MaterialIcons name="shopping-cart" size={24} color={colors.primaryContainer} />
+          {budgets.map((b) => (
+            <View key={b.id} style={styles.card}>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>{b.category_name || 'All spending'}</Text>
+                  <Text style={styles.muted}>{PERIODS.find((p) => p[0] === b.period)![1]} limit {inr(b.amount)}</Text>
                 </View>
-                <View>
-                  <Text style={styles.categoryTitle}>Groceries & Gourmet</Text>
-                  <View style={styles.categorySubBadge}>
-                    <Text style={styles.categorySubBadgeText}>Shared Pool • Family & You</Text>
+                <Pressable hitSlop={10} onPress={() => setForm({ id: b.id, categoryId: b.category_id, amount: String(b.amount), period: b.period, error: '', saving: false })} accessibilityLabel="Edit budget"><MaterialIcons name="edit" size={20} color={colors.onSurfaceVariant} /></Pressable>
+                <Pressable hitSlop={10} style={{ marginLeft: 14 }} onPress={() => setConfirmId(confirmId === b.id ? '' : b.id)} accessibilityLabel="Delete budget"><MaterialIcons name="delete-outline" size={22} color={colors.error} /></Pressable>
+              </View>
+              <View style={styles.row}>
+                <Text style={styles.spent}>{inr(b.spent)} <Text style={styles.muted}>spent {periodWord(b.period)}</Text></Text>
+                <Text style={[styles.pct, { color: tone(b.percent) }]}>{b.percent}%</Text>
+              </View>
+              <View style={[styles.track, { backgroundColor: colors.surfaceContainerHigh }]}><View style={[styles.fill, { width: `${Math.min(100, b.percent)}%`, backgroundColor: tone(b.percent) }]} /></View>
+              <Text style={[styles.muted, b.remaining < 0 && { color: colors.error }]}>{b.remaining >= 0 ? `${inr(b.remaining)} left` : `${inr(-b.remaining)} over the limit`}</Text>
+              {confirmId === b.id && (
+                <View style={styles.confirm}>
+                  <Text style={styles.muted}>Delete this budget? Your transactions are not affected.</Text>
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                    <Pressable style={[styles.btn, { backgroundColor: colors.error }]} onPress={() => remove(b.id)}><Text style={styles.btnText}>Delete</Text></Pressable>
+                    <Pressable style={[styles.btn, styles.btnGhost]} onPress={() => setConfirmId('')}><Text style={[styles.btnText, { color: colors.onSurfaceVariant }]}>Keep</Text></Pressable>
                   </View>
                 </View>
-              </View>
-              <Pressable style={styles.editBtn} onPress={() => comingSoon('Edit')}>
-                <MaterialIcons name="edit" size={18} color={colors.onSurfaceVariant} />
-              </Pressable>
+              )}
             </View>
-            <View style={styles.categoryMetrics}>
-              <View style={styles.categoryMetricsTextRow}>
-                <Text style={styles.metricsLabel}>Spent: <Text style={styles.metricsValue}>₹19,850</Text></Text>
-                <Text style={styles.metricsLabel}>Budget: ₹25,000</Text>
-              </View>
-              <View style={styles.metricsBarTrack}>
-                <View style={[styles.metricsBarFill, { width: '79%', backgroundColor: colors.secondary }]} />
-              </View>
-              <View style={styles.metricsFooterRow}>
-                <Text style={[styles.metricsFooterLeft, { color: colors.secondary }]}>79% spent</Text>
-                <View style={styles.metricsFooterRight}>
-                  <MaterialIcons name="notifications-active" size={14} color={colors.secondary} />
-                  <Text style={styles.metricsFooterRightText}>Warn at 85% (₹21,250) • Push alert</Text>
-                </View>
-              </View>
-            </View>
-          </View>
-
-          {/* Rent */}
-          <View style={styles.categoryCard}>
-            <View style={styles.categoryHeader}>
-              <View style={styles.categoryHeaderLeft}>
-                <View style={styles.categoryIconBox}>
-                  <MaterialIcons name="home" size={24} color={colors.primaryContainer} />
-                </View>
-                <View>
-                  <Text style={styles.categoryTitle}>Rent & Maintenance</Text>
-                  <View style={[styles.categorySubBadge, { backgroundColor: 'rgba(192, 236, 214, 0.5)' }]}>
-                    <Text style={[styles.categorySubBadgeText, { color: colors.onPrimaryFixedVariant }]}>Shared Fixed Mandate</Text>
-                  </View>
-                </View>
-              </View>
-              <MaterialIcons name="check-circle" size={20} color={colors.surfaceTint} />
-            </View>
-            <View style={styles.categoryMetrics}>
-              <View style={styles.categoryMetricsTextRow}>
-                <Text style={styles.metricsLabel}>Spent: <Text style={styles.metricsValue}>₹42,000</Text></Text>
-                <Text style={styles.metricsLabel}>Budget: ₹42,000</Text>
-              </View>
-              <View style={styles.metricsBarTrack}>
-                <View style={[styles.metricsBarFill, { width: '100%', backgroundColor: colors.surfaceTint }]} />
-              </View>
-              <View style={styles.metricsFooterRow}>
-                <Text style={[styles.metricsFooterLeft, { color: colors.surfaceTint }]}>100% (Settled)</Text>
-                <Text style={styles.metricsFooterRightText}>Auto-reconciled with HDFC Salary</Text>
-              </View>
-            </View>
-          </View>
-          
-          {/* Utilities */}
-          <View style={styles.categoryCard}>
-            <View style={styles.categoryHeader}>
-              <View style={styles.categoryHeaderLeft}>
-                <View style={styles.categoryIconBox}>
-                  <MaterialIcons name="bolt" size={24} color={colors.primaryContainer} />
-                </View>
-                <View>
-                  <Text style={styles.categoryTitle}>Utilities & Bills</Text>
-                  <Text style={styles.categorySubtitle}>Electricity, WiFi, Gas Pipe</Text>
-                </View>
-              </View>
-              <View style={styles.categorySubBadge}>
-                <Text style={styles.categorySubBadgeText}>Threshold: 90%</Text>
-              </View>
-            </View>
-            <View style={styles.categoryMetrics}>
-              <View style={styles.categoryMetricsTextRow}>
-                <Text style={styles.metricsLabel}>Spent: <Text style={styles.metricsValue}>₹5,450</Text></Text>
-                <Text style={styles.metricsLabel}>Budget: ₹8,000</Text>
-              </View>
-              <View style={styles.metricsBarTrack}>
-                <View style={[styles.metricsBarFill, { width: '68%', backgroundColor: colors.surfaceTint }]} />
-              </View>
-              <View style={styles.metricsFooterRow}>
-                <Text style={[styles.metricsFooterLeft, { color: colors.surfaceTint }]}>68% used</Text>
-                <Text style={styles.metricsFooterRightText}>₹2,550 safe headroom</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Group 2: Lifestyle */}
-        <View style={styles.groupSection}>
-          <View style={styles.groupHeader}>
-            <View style={styles.groupHeaderLeft}>
-              <View style={[styles.groupLine, { backgroundColor: colors.secondary }]} />
-              <Text style={styles.groupTitle}>Lifestyle & Discretionary</Text>
-            </View>
-            <View style={styles.groupBadge}>
-              <Text style={styles.groupBadgeText}>Personal & Flexible</Text>
-            </View>
-          </View>
-
-          {/* Dining (Alert) */}
-          <View style={[styles.categoryCard, styles.alertCard]}>
-            <View style={styles.alertGlow} />
-            <View style={styles.categoryHeader}>
-              <View style={styles.categoryHeaderLeft}>
-                <View style={[styles.categoryIconBox, { backgroundColor: 'rgba(255, 218, 214, 0.4)' }]}>
-                  <MaterialIcons name="restaurant" size={24} color={colors.error} />
-                </View>
-                <View>
-                  <Text style={styles.categoryTitle}>Dining Out & Cafes</Text>
-                  <View style={styles.categorySubBadge}>
-                    <Text style={styles.categorySubBadgeText}>Personal Discretionary</Text>
-                  </View>
-                </View>
-              </View>
-              <View style={styles.alertBadge}>
-                <MaterialIcons name="warning" size={14} color={colors.error} />
-                <Text style={styles.alertBadgeText}>93%</Text>
-              </View>
-            </View>
-            <View style={styles.categoryMetrics}>
-              <View style={styles.categoryMetricsTextRow}>
-                <Text style={styles.metricsLabel}>Spent: <Text style={[styles.metricsValue, { color: colors.error }]}>₹11,200</Text></Text>
-                <Text style={styles.metricsLabel}>Budget: ₹12,000</Text>
-              </View>
-              <View style={styles.metricsBarTrack}>
-                <View style={[styles.metricsBarFill, { width: '93%', backgroundColor: colors.error }]} />
-              </View>
-              <View style={styles.metricsFooterRow}>
-                <Text style={[styles.metricsFooterLeft, { color: colors.error }]}>₹800 remaining limit</Text>
-                <Text style={styles.metricsFooterRightText}>Strict Soft-Cap Active</Text>
-              </View>
-            </View>
-            <View style={styles.actionChipsRow}>
-              <Pressable style={styles.actionChip} onPress={() => comingSoon('Adjust Cap')}>
-                <Text style={styles.actionChipText}>Adjust Cap</Text>
-              </Pressable>
-              <Pressable style={styles.actionChip} onPress={() => comingSoon('Borrow from Entertainment')}>
-                <Text style={styles.actionChipText}>Borrow from Entertainment</Text>
-              </Pressable>
-            </View>
-          </View>
-
-          {/* Travel */}
-          <View style={styles.categoryCard}>
-            <View style={styles.categoryHeader}>
-              <View style={styles.categoryHeaderLeft}>
-                <View style={styles.categoryIconBox}>
-                  <MaterialIcons name="commute" size={24} color={colors.primaryContainer} />
-                </View>
-                <View>
-                  <Text style={styles.categoryTitle}>Travel & Commute</Text>
-                  <Text style={styles.categorySubtitle}>Fuel • Metro Smartcard • Uber</Text>
-                </View>
-              </View>
-              <View style={styles.categorySubBadge}>
-                <Text style={styles.categorySubBadgeText}>Personal</Text>
-              </View>
-            </View>
-            <View style={styles.categoryMetrics}>
-              <View style={styles.categoryMetricsTextRow}>
-                <Text style={styles.metricsLabel}>Spent: <Text style={styles.metricsValue}>₹4,120</Text></Text>
-                <Text style={styles.metricsLabel}>Budget: ₹7,000</Text>
-              </View>
-              <View style={styles.metricsBarTrack}>
-                <View style={[styles.metricsBarFill, { width: '59%', backgroundColor: colors.surfaceTint }]} />
-              </View>
-              <View style={styles.metricsFooterRow}>
-                <Text style={[styles.metricsFooterLeft, { color: colors.surfaceTint }]}>59% used</Text>
-                <Text style={styles.metricsFooterRightText}>₹2,880 remaining</Text>
-              </View>
-            </View>
-          </View>
-          
-          {/* Shopping */}
-          <View style={styles.categoryCard}>
-            <View style={styles.categoryHeader}>
-              <View style={styles.categoryHeaderLeft}>
-                <View style={styles.categoryIconBox}>
-                  <MaterialIcons name="shopping-bag" size={24} color={colors.primaryContainer} />
-                </View>
-                <View>
-                  <Text style={styles.categoryTitle}>Shopping & Gadgets</Text>
-                  <View style={[styles.categorySubBadge, { backgroundColor: 'rgba(192, 236, 214, 0.4)' }]}>
-                    <Text style={[styles.categorySubBadgeText, { color: colors.onPrimaryFixedVariant }]}>Sovereign Vault</Text>
-                  </View>
-                </View>
-              </View>
-              <Text style={[styles.metricsFooterLeft, { color: colors.surfaceTint }]}>57%</Text>
-            </View>
-            <View style={styles.categoryMetrics}>
-              <View style={styles.categoryMetricsTextRow}>
-                <Text style={styles.metricsLabel}>Spent: <Text style={styles.metricsValue}>₹8,600</Text></Text>
-                <Text style={styles.metricsLabel}>Budget: ₹15,000</Text>
-              </View>
-              <View style={styles.metricsBarTrack}>
-                <View style={[styles.metricsBarFill, { width: '57%', backgroundColor: colors.surfaceTint }]} />
-              </View>
-              <View style={styles.metricsFooterRow}>
-                <Text style={[styles.metricsFooterLeft, { color: colors.surfaceTint }]}>₹6,400 unspent buffer</Text>
-                <Text style={styles.metricsFooterRightText}>Soft limit at ₹14,000</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Group 3: Wealth */}
-        <View style={styles.groupSection}>
-          <View style={styles.groupHeader}>
-            <View style={styles.groupHeaderLeft}>
-              <View style={[styles.groupLine, { backgroundColor: colors.tertiaryContainer }]} />
-              <Text style={styles.groupTitle}>Wealth Building & Goals</Text>
-            </View>
-            <View style={styles.groupBadge}>
-              <Text style={styles.groupBadgeText}>Mandatory Sinking</Text>
-            </View>
-          </View>
-
-          {/* Emergency */}
-          <View style={styles.categoryCard}>
-            <View style={styles.categoryHeader}>
-              <View style={styles.categoryHeaderLeft}>
-                <View style={[styles.categoryIconBox, { backgroundColor: 'rgba(200, 230, 255, 0.3)' }]}>
-                  <MaterialIcons name="shield" size={24} color={colors.tertiary} />
-                </View>
-                <View>
-                  <Text style={styles.categoryTitle}>Emergency Fund Allocation</Text>
-                  <View style={styles.categorySubBadge}>
-                    <Text style={styles.categorySubBadgeText}>Direct Auto-Sweep</Text>
-                  </View>
-                </View>
-              </View>
-              <View style={[styles.categorySubBadge, { backgroundColor: 'rgba(192, 236, 214, 0.4)' }]}>
-                <Text style={[styles.categorySubBadgeText, { color: colors.surfaceTint }]}>100% Target Met</Text>
-              </View>
-            </View>
-            <View style={styles.categoryMetrics}>
-              <View style={styles.categoryMetricsTextRow}>
-                <Text style={styles.metricsLabel}>Allocated: <Text style={styles.metricsValue}>₹20,000</Text></Text>
-                <Text style={styles.metricsLabel}>Target: ₹20,000 / mo</Text>
-              </View>
-              <View style={styles.metricsBarTrack}>
-                <View style={[styles.metricsBarFill, { width: '100%', backgroundColor: colors.primaryContainer }]} />
-              </View>
-              <Text style={[styles.metricsFooterRightText, { marginTop: 4 }]}>Target safely transferred to Liquid Overnight Fund</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Rules Card */}
-        <View style={styles.rulesCard}>
-          <View style={styles.rulesHeader}>
-            <View style={styles.rulesIconBox}>
-              <MaterialIcons name="lock-clock" size={18} color={colors.onPrimary} />
-            </View>
-            <View>
-              <Text style={styles.rulesTitle}>Smart Overspending Controls</Text>
-              <Text style={styles.rulesSubtitle}>Autonomous household boundary policies</Text>
-            </View>
-          </View>
-
-          <View style={styles.rulesList}>
-            <View style={styles.ruleItem}>
-              <View style={styles.ruleInfo}>
-                <Text style={styles.ruleItemTitle}>Hard Warning on Discretionary Spends</Text>
-                <Text style={styles.ruleItemDesc}>Instant push prompt when category exceeds 90% threshold</Text>
-              </View>
-              <Switch 
-                value={rule1} 
-                onValueChange={setRule1} 
-                trackColor={{ false: colors.outlineVariant, true: colors.primaryContainer }}
-                thumbColor={colors.onPrimary}
-              />
-            </View>
-            <View style={styles.ruleItem}>
-              <View style={styles.ruleInfo}>
-                <Text style={styles.ruleItemTitle}>Envelope Rollover</Text>
-                <Text style={styles.ruleItemDesc}>Roll unspent personal discretionary sums into next month's vault</Text>
-              </View>
-              <Switch 
-                value={rule2} 
-                onValueChange={setRule2} 
-                trackColor={{ false: colors.outlineVariant, true: colors.primaryContainer }}
-                thumbColor={colors.onPrimary}
-              />
-            </View>
-            <View style={styles.ruleItem}>
-              <View style={styles.ruleInfo}>
-                <Text style={styles.ruleItemTitle}>Shared Household Breach Alert</Text>
-                <Text style={styles.ruleItemDesc}>Notifies family members via encrypted relay if joint groceries exceed ₹25k</Text>
-              </View>
-              <Switch 
-                value={rule3} 
-                onValueChange={setRule3} 
-                trackColor={{ false: colors.outlineVariant, true: colors.primaryContainer }}
-                thumbColor={colors.onPrimary}
-              />
-            </View>
-          </View>
-        </View>
-
-        {/* Footer Actions */}
-        <View style={styles.footerSection}>
-          <Pressable style={styles.primaryActionBtn} onPress={() => comingSoon('Add Custom Category / Rule')}>
-            <MaterialIcons name="add" size={22} color={colors.onPrimary} />
-            <Text style={styles.primaryActionBtnText}>Add Custom Category / Rule</Text>
-          </Pressable>
-          <View style={styles.footerNoteRow}>
-            <MaterialIcons name="verified-user" size={14} color={colors.surfaceTint} />
-            <Text style={styles.footerNoteText}>Encrypted Rule Engine • Zero Cloud Sync Required • Real-Time Calculation</Text>
-          </View>
-        </View>
-
-        <View style={{ height: 100 }} />
-      </ScrollView>
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 };
 
+const Chip: React.FC<{ label: string; on: boolean; onPress: () => void }> = ({ label, on, onPress }) => (
+  <Pressable onPress={onPress} style={[styles.chip, on && styles.chipOn]}><Text style={[styles.chipText, on && { color: colors.onPrimary }]}>{label}</Text></Pressable>
+);
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(193, 200, 194, 0.2)',
-    backgroundColor: 'rgba(244, 251, 247, 0.95)',
-    zIndex: 40,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.surfaceContainer,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    fontFamily: 'PlusJakartaSans_600SemiBold',
-    fontSize: 18,
-    color: colors.primary,
-    lineHeight: 22,
-  },
-  headerSubtitle: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 10,
-    color: colors.onSurfaceVariant,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  newBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 36,
-    paddingHorizontal: 12,
-    borderRadius: 18,
-    backgroundColor: colors.primaryContainer,
-  },
-  newBtnText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 12,
-    color: colors.onPrimary,
-  },
-  filterBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 20,
-    gap: 24,
-  },
-  heroCard: {
-    backgroundColor: colors.primaryContainer,
-    borderRadius: 16,
-    padding: 20,
-    shadowColor: 'rgba(13, 56, 41, 0.25)',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 24,
-    elevation: 6,
-    overflow: 'hidden',
-  },
-  heroGlow1: {
-    position: 'absolute',
-    right: -48,
-    top: -48,
-    width: 192,
-    height: 192,
-    borderRadius: 96,
-    backgroundColor: 'rgba(164, 208, 187, 0.1)',
-  },
-  heroGlow2: {
-    position: 'absolute',
-    left: -40,
-    bottom: -40,
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    backgroundColor: 'rgba(200, 230, 255, 0.1)',
-  },
-  heroHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 16,
-    zIndex: 10,
-  },
-  heroLabel: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 10,
-    color: colors.onPrimaryContainer,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  heroBalanceRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 4,
-    marginTop: 2,
-  },
-  heroBalance: {
-    fontFamily: 'PlusJakartaSans_700Bold',
-    fontSize: 28,
-    color: colors.onPrimary,
-    letterSpacing: -0.5,
-  },
-  heroBalanceSub: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 12,
-    color: colors.onPrimaryContainer,
-  },
-  daysBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  daysDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.primaryFixed,
-  },
-  daysBadgeText: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 10,
-    color: colors.primaryFixed,
-  },
-  progressSection: {
-    gap: 6,
-    zIndex: 10,
-  },
-  progressTextRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  progressTextLeft: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 12,
-    color: colors.onPrimaryContainer,
-  },
-  progressTextBold: {
-    fontFamily: 'Inter_600SemiBold',
-    color: colors.onPrimary,
-  },
-  progressTextRight: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 12,
-    color: colors.primaryFixed,
-  },
-  progressBarTrack: {
-    height: 10,
-    width: '100%',
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    borderRadius: 5,
-    padding: 1,
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: colors.primaryFixed,
-    borderRadius: 4,
-  },
-  heroFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 12,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
-    zIndex: 10,
-  },
-  heroFooterLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  heroFooterText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 11,
-    color: colors.primaryFixedDim,
-  },
-  rolloverBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  rolloverBtnText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 11,
-    color: colors.onPrimary,
-  },
-  groupSection: {
-    gap: 12,
-  },
-  groupHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  groupHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  groupLine: {
-    width: 6,
-    height: 16,
-    borderRadius: 3,
-  },
-  groupTitle: {
-    fontFamily: 'PlusJakartaSans_600SemiBold',
-    fontSize: 18,
-    color: colors.primary,
-  },
-  groupBadge: {
-    backgroundColor: colors.surfaceContainer,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(193, 200, 194, 0.3)',
-  },
-  groupBadgeText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 10,
-    color: colors.onSurfaceVariant,
-  },
-  categoryCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(193, 200, 194, 0.25)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
-    gap: 12,
-  },
-  categoryHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    zIndex: 10,
-  },
-  categoryHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  categoryIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: colors.surfaceContainer,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  categoryTitle: {
-    fontFamily: 'PlusJakartaSans_600SemiBold',
-    fontSize: 16, // body-lg
-    color: colors.primary,
-  },
-  categorySubtitle: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 10,
-    color: colors.onSurfaceVariant,
-    marginTop: 2,
-  },
-  categorySubBadge: {
-    backgroundColor: colors.surfaceContainer,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 12,
-    marginTop: 4,
-    alignSelf: 'flex-start',
-  },
-  categorySubBadgeText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 10,
-    color: colors.onSurfaceVariant,
-  },
-  editBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  categoryMetrics: {
-    gap: 6,
-    zIndex: 10,
-  },
-  categoryMetricsTextRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-  },
-  metricsLabel: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 12,
-    color: colors.onSurfaceVariant,
-  },
-  metricsValue: {
-    fontFamily: 'Inter_600SemiBold',
-    color: colors.onSurface,
-  },
-  metricsBarTrack: {
-    height: 8,
-    width: '100%',
-    backgroundColor: colors.surfaceContainerHigh,
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  metricsBarFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  metricsFooterRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 2,
-  },
-  metricsFooterLeft: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 11,
-  },
-  metricsFooterRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metricsFooterRightText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 11,
-    color: colors.onSurfaceVariant,
-  },
-  alertCard: {
-    borderColor: 'rgba(255, 218, 214, 0.8)', // error-container
-    overflow: 'hidden',
-  },
-  alertGlow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: 'rgba(255, 218, 214, 0.2)',
-  },
-  alertBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255, 218, 214, 0.6)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 12,
-  },
-  alertBadgeText: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 11,
-    color: colors.error,
-  },
-  actionChipsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(193, 200, 194, 0.2)',
-    zIndex: 10,
-  },
-  actionChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    backgroundColor: colors.surfaceContainer,
-    borderWidth: 1,
-    borderColor: 'rgba(193, 200, 194, 0.3)',
-  },
-  actionChipText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 11,
-    color: colors.onSurface,
-  },
-  rulesCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: 16,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(193, 200, 194, 0.3)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
-    gap: 16,
-  },
-  rulesHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  rulesIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: colors.primaryContainer,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rulesTitle: {
-    fontFamily: 'PlusJakartaSans_600SemiBold',
-    fontSize: 18,
-    color: colors.primary,
-  },
-  rulesSubtitle: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 10,
-    color: colors.onSurfaceVariant,
-  },
-  rulesList: {
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(193, 200, 194, 0.2)',
-  },
-  ruleItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(193, 200, 194, 0.2)',
-  },
-  ruleInfo: {
-    flex: 1,
-    paddingRight: 16,
-  },
-  ruleItemTitle: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 14,
-    color: colors.onSurface,
-  },
-  ruleItemDesc: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 10,
-    color: colors.onSurfaceVariant,
-    marginTop: 2,
-  },
-  footerSection: {
-    gap: 12,
-    paddingTop: 8,
-  },
-  primaryActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 52,
-    backgroundColor: colors.primaryContainer,
-    borderRadius: 12,
-    shadowColor: 'rgba(13, 56, 41, 0.18)',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 16,
-    elevation: 4,
-  },
-  primaryActionBtnText: {
-    fontFamily: 'PlusJakartaSans_600SemiBold',
-    fontSize: 18,
-    color: colors.onPrimary,
-  },
-  footerNoteRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    gap: 8,
-    paddingHorizontal: 16,
-  },
-  footerNoteText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 10,
-    color: colors.onSurfaceVariant,
-    textAlign: 'center',
-    flex: 1,
-  },
+  container: { flex: 1, backgroundColor: colors.background },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: colors.surface },
+  backBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainerLow },
+  title: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 20, color: colors.primary },
+  subtitle: { fontFamily: 'Inter_500Medium', fontSize: 12, color: colors.onSurfaceVariant },
+  newBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: colors.primaryContainer },
+  newBtnText: { fontFamily: 'Inter_700Bold', fontSize: 13, color: colors.onPrimary },
+  hero: { padding: 18, borderRadius: 20, backgroundColor: colors.primary, gap: 8 },
+  heroLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 12, color: colors.primaryFixedDim },
+  heroValue: { fontFamily: 'PlusJakartaSans_800ExtraBold', fontSize: 26, color: colors.onPrimary },
+  heroOf: { fontFamily: 'Inter_500Medium', fontSize: 14, color: colors.primaryFixedDim },
+  heroNote: { fontFamily: 'Inter_500Medium', fontSize: 12, color: colors.primaryFixedDim },
+  card: { padding: 16, borderRadius: 18, backgroundColor: colors.surfaceContainerLowest, borderWidth: 1, borderColor: colors.outlineVariant, gap: 8 },
+  cardTitle: { fontFamily: 'Inter_700Bold', fontSize: 15, color: colors.onSurface },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  muted: { fontFamily: 'Inter_500Medium', fontSize: 12, color: colors.onSurfaceVariant },
+  spent: { fontFamily: 'Inter_700Bold', fontSize: 16, color: colors.onSurface },
+  pct: { fontFamily: 'Inter_700Bold', fontSize: 14 },
+  track: { height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.2)' },
+  fill: { height: 8, borderRadius: 4 },
+  label: { fontFamily: 'Inter_600SemiBold', fontSize: 12, color: colors.onSurfaceVariant, marginTop: 4 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, backgroundColor: colors.surfaceContainerLow, borderWidth: 1, borderColor: colors.outlineVariant },
+  chipOn: { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer },
+  chipText: { fontFamily: 'Inter_600SemiBold', fontSize: 12, color: colors.onSurface },
+  input: { borderWidth: 1, borderColor: colors.outlineVariant, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontFamily: 'Inter_500Medium', fontSize: 15, color: colors.onSurface },
+  btn: { paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12, alignItems: 'center', backgroundColor: colors.primaryContainer },
+  btnGhost: { backgroundColor: colors.surfaceContainerLow },
+  btnText: { fontFamily: 'Inter_700Bold', fontSize: 14, color: colors.onPrimary },
+  error: { fontFamily: 'Inter_500Medium', fontSize: 13, color: colors.error },
+  empty: { alignItems: 'center', padding: 32, gap: 8 },
+  emptyTitle: { fontFamily: 'Inter_700Bold', fontSize: 16, color: colors.onSurface },
+  emptyText: { fontFamily: 'Inter_400Regular', fontSize: 13, textAlign: 'center', color: colors.onSurfaceVariant },
+  confirm: { paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.outlineVariant },
 });

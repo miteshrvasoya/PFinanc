@@ -21,6 +21,7 @@ const loginSchema = z.object({
 router.get('/system-status', AuthController.getSystemStatus);
 router.post('/register', validate({ body: registerSchema }), AuthController.register);
 router.post('/login', validate({ body: loginSchema }), AuthController.login);
+router.post('/refresh', AuthController.refresh);
 router.get('/me', authenticate, AuthController.me);
 
 export const authRoutes = router;

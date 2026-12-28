@@ -16,6 +16,8 @@
     "expo-background-task": "~57.0.20",
     "expo-blur": "~57.0.3",
     "expo-clipboard": "~57.0.2",
+    "expo-document-picker": "~57.0.3",
+    "expo-image-picker": "~57.0.22",
     "expo-linear-gradient": "~57.0.2",
     "expo-local-authentication": "~57.0.3",
     "expo-notifications": "~57.0.21",
@@ -44,7 +46,8 @@
     "test:nav": "npx tsx scripts/test-navigation.ts",
     "test:legacy": "npx tsx scripts/test-legacy.ts",
     "test:subs": "npx tsx scripts/test-subscriptions.ts",
-    "test:due": "npx tsx scripts/test-due.ts"
+    "test:due": "npx tsx scripts/test-due.ts",
+    "test:lock": "npx tsx scripts/test-lock.ts"
   },
   "private": true
 }

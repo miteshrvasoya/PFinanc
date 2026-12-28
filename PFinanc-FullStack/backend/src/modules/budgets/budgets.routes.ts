@@ -8,6 +8,7 @@ export const budgetsRouter = Router();
 budgetsRouter.use(authenticate, requireHouseholdAccess());
 
 budgetsRouter.get('/', BudgetsController.list);
+budgetsRouter.get('/status', BudgetsController.status);
 budgetsRouter.post('/', BudgetsController.create);
 budgetsRouter.patch('/:id', BudgetsController.update);
 budgetsRouter.delete('/:id', BudgetsController.delete);

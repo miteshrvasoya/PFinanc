@@ -31,6 +31,8 @@ import { insuranceRouter, goalsRouter, cardsRouter, calendarRouter, healthRouter
 import { PlanningScheduler } from './modules/planning/planning.scheduler.js';
 import { taxRouter } from './modules/tax/tax.routes.js';
 import { voiceRouter } from './modules/voice/voice.routes.js';
+import { auditRouter } from './modules/audit/audit.routes.js';
+import { receiptsRouter } from './modules/receipts/receipts.routes.js';
 import { legacyRouter } from './modules/legacy/legacy.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 import { ReportsScheduler } from './modules/reports/reports.scheduler.js';
@@ -97,6 +99,8 @@ app.use('/api/signals', signalsRouter);
 app.use('/api/reports', reportsRouter);
 app.use('/api/subscriptions', subscriptionsRouter);
 app.use('/api/voice', voiceRouter);
+app.use('/api/receipts', receiptsRouter);
+app.use('/api/audit', auditRouter);
 app.use('/api/insurance', insuranceRouter);
 app.use('/api/goals', goalsRouter);
 app.use('/api/cards', cardsRouter);

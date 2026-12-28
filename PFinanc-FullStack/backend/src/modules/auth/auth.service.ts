@@ -162,6 +162,26 @@ export class AuthService {
     };
   }
 
+  /**
+   * Swaps a token for a fresh one. An expired token is accepted for `refreshGraceDays` after it expired, so someone who
+   * opens the app after weeks away is not asked to sign in again; after that, or for a forged token, they must.
+   */
+  static async refresh(token: string | undefined) {
+    const fail = (code: string, message: string) => Object.assign(new Error(message), { status: 401, code });
+    if (!token) throw fail('UNAUTHORIZED', 'Missing or invalid authorization token');
+    let decoded: { id: string; email: string; exp?: number };
+    try {
+      decoded = jwt.verify(token, config.jwt.secret, { ignoreExpiration: true }) as any;
+    } catch {
+      throw fail('INVALID_TOKEN', 'Your session is no longer valid. Please sign in again.');
+    }
+    const graceMs = config.jwt.refreshGraceDays * 86_400_000;
+    if (!decoded.exp || Date.now() > decoded.exp * 1000 + graceMs) throw fail('TOKEN_EXPIRED', 'Your session has expired. Please sign in again.');
+    const user = await QueryHelper.queryOne<{ id: string; email: string }>(`SELECT id, email FROM users WHERE id = $1 AND status = 'ACTIVE'`, [decoded.id]);
+    if (!user) throw fail('USER_NOT_FOUND', 'User account is invalid or inactive');
+    return { token: jwt.sign({ id: user.id, email: user.email }, config.jwt.secret, { expiresIn: (config.jwt.expiresIn || '7d') as any }) };
+  }
+
   static async getMe(userId: string) {
     const user = await QueryHelper.queryOne(
       `SELECT id, email, name, avatar_url, status, created_at, last_login_at FROM users WHERE id = $1`,

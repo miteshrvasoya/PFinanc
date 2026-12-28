@@ -13,6 +13,16 @@ export class BudgetsController {
     }
   }
 
+  static async status(req: Request, res: Response, next: NextFunction) {
+    try {
+      const role = req.householdMembership!.role as string;
+      const data = await BudgetsService.getStatus(getHouseholdId(req), req.user!.id, role);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async create(req: Request, res: Response, next: NextFunction) {
     try {
       const householdId = getHouseholdId(req);
