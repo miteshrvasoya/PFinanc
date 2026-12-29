@@ -30,6 +30,7 @@
     "multer": "^2.0.2",
     "node-cron": "^4.6.0",
     "pg": "^8.18.0",
+    "read-excel-file": "^9.3.33",
     "zod": "^4.3.6"
   },
   "devDependencies": {

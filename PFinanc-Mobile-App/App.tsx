@@ -44,6 +44,7 @@ import * as Notifications from 'expo-notifications';
 import { loadSettings } from './src/background/autoScanSettings';
 import { syncBackgroundRegistration } from './src/background/smsTask';
 import { StatementImportScreen } from './src/screens/StatementImportScreen';
+import { BrokerImportScreen } from './src/screens/BrokerImportScreen';
 import { SecurityScreen } from './src/screens/SecurityScreen';
 import { FamilyMemberScreen } from './src/screens/FamilyMemberScreen';
 import { AuditLogScreen } from './src/screens/AuditLogScreen';
@@ -247,6 +248,7 @@ const MainNavigator = () => {
       {activeScreen === 'angelone' && <AngelOneScreen onBack={goBack} />}
       {activeScreen === 'mcp' && <McpSetupScreen onBack={goBack} />}
       {activeScreen === 'imports' && <StatementImportScreen onBack={goBack} onNavigate={navigate} />}
+      {activeScreen === 'broker-import' && <BrokerImportScreen onBack={goBack} onNavigate={navigate} />}
       {activeScreen === 'security' && <SecurityScreen onBack={goBack} />}
       {activeScreen === 'familyMember' && <FamilyMemberScreen onBack={goBack} onNavigate={navigate} />}
       {activeScreen === 'audit' && <AuditLogScreen onBack={goBack} onNavigate={navigate} />}

@@ -291,7 +291,7 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
 
           {/* Quick actions */}
           <View style={styles.actionsRow}>
-            <Pressable style={styles.actionTile} onPress={() => onNavigate && onNavigate('imports')}>
+            <Pressable style={styles.actionTile} onPress={() => onNavigate && onNavigate('broker-import')}>
               <MaterialIcons name="upload-file" size={20} color={colors.primary} />
               <Text style={styles.actionTileText}>Import</Text>
             </Pressable>
@@ -398,9 +398,9 @@ export const PortfolioScreen: React.FC<PortfolioProps> = ({ onNavigate }) => {
                 <MaterialIcons name="pie-chart-outline" size={40} color={colors.outline} />
                 <Text style={styles.emptyTitle}>No investments yet</Text>
                 <Text style={styles.emptyDesc}>Import a broker or mutual-fund statement to see your portfolio here.</Text>
-                <Pressable style={styles.emptyBtn} onPress={() => onNavigate && onNavigate('imports')}>
+                <Pressable style={styles.emptyBtn} onPress={() => onNavigate && onNavigate('broker-import')}>
                   <MaterialIcons name="upload-file" size={18} color={colors.onPrimary} />
-                  <Text style={styles.emptyBtnText}>Import statement</Text>
+                  <Text style={styles.emptyBtnText}>Import stocks & funds</Text>
                 </Pressable>
               </View>
             ) : (

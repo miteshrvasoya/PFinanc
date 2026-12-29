@@ -190,6 +190,19 @@ export const MoreScreen: React.FC<{ onNavigate?: (screen: string) => void }> = (
               <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
             </Pressable>
             <View style={styles.divider} />
+            <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('broker-import')}>
+              <View style={styles.moduleItemLeft}>
+                <View style={styles.moduleIconBox}>
+                  <MaterialIcons name="show-chart" size={22} color={colors.primaryContainer} />
+                </View>
+                <View>
+                  <Text style={styles.moduleItemTitle}>Import Stocks & Funds</Text>
+                  <Text style={styles.moduleItemDesc}>Groww, Zerodha and other brokers: add or update holdings</Text>
+                </View>
+              </View>
+              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            </Pressable>
+            <View style={styles.divider} />
             <Pressable style={styles.moduleItem} onPress={() => onNavigate && onNavigate('imports')}>
               <View style={styles.moduleItemLeft}>
                 <View style={styles.moduleIconBox}>

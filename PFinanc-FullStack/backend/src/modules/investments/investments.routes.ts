@@ -8,6 +8,7 @@ import { PricesController } from './prices/prices.controller.js';
 import { FixedDepositsController } from './fixed-deposits/fixedDeposits.controller.js';
 import { RetirementController } from './retirement/retirement.controller.js';
 import { InvestmentImportsController } from './imports/investmentImports.controller.js';
+import { brokerImportRouter } from './broker-import/brokerImport.routes.js';
 import { PriceChartService } from './charts/priceChart.service.js';
 import { getHouseholdId } from '../../utils/request.js';
 import { DataQualityService } from './data-quality/dataQuality.service.js';
@@ -93,6 +94,7 @@ investmentsRouter.get('/retirement/:id/contributions', RetirementController.getC
 investmentsRouter.post('/retirement/contributions', RetirementController.addContribution);
 
 // 7. Statement Imports
+investmentsRouter.use('/broker-import', brokerImportRouter);
 investmentsRouter.post('/imports', InvestmentImportsController.upload);
 investmentsRouter.post('/imports/:id/parse', InvestmentImportsController.parse);
 investmentsRouter.get('/imports/:id/preview', InvestmentImportsController.preview);

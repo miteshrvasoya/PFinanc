@@ -233,3 +233,16 @@ Financial years are addressed by the year they start in: `?fy=2025` is FY 2025-2
 * `POST /api/receipts/parse` — `{ image_base64, mime }` (JPEG, PNG or WebP, up to about 6 MB) returns a draft expense (`amount`, `merchant_name`, `transaction_date`, `category_id`, `account_id`, `confidence`). Nothing is saved; the app saves through `POST /api/transactions` after the person checks it. Needs `OPENROUTER_API_KEY`; the model is `RECEIPT_MODEL` (defaults to `VOICE_MODEL`). Gated by the `use_ai` switch. Without a key it returns `503 RECEIPT_NOT_CONFIGURED`.
 * `GET /api/audit?limit=&offset=&action=&entity=` — who added, changed or removed what. Owners and admins see the whole household; members and viewers see only their own changes. Returns `{ items: [{ id, entity, action, by, at, summary }], hasMore, scope }`.
 
+
+## Broker import (stocks and mutual funds, brokers without an API)
+For brokers with no live connection (Groww, Zerodha, Upstox, Kuvera ...). Upload the holdings or order file the broker lets you download. Gated by `view_investments`; commit also needs `add_transactions`. Angel One accounts are refused (`ACCOUNT_SYNCED`): they are kept up to date by the Angel One connection.
+
+* `POST /api/investments/broker-import/preview` and `POST /api/investments/broker-import/commit` take the same body: `{ investment_account_id | broker, content | file_base64 (+ filename), asset_type?, as_of?, close_missing?, skip?, symbols? }`.
+  * `investment_account_id` picks an existing account; otherwise `broker` ("Groww") finds or creates the person's own account for that broker (type BROKERAGE, or MUTUAL_FUND for fund files).
+  * `content` is CSV text; `file_base64` is a CSV or `.xlsx` file (a data-URL prefix is accepted). Columns are recognised by name, so no mapping is needed; title lines above the headings and a totals row are ignored. `asset_type` (`STOCK` | `MUTUAL_FUND`) overrides the guess from the columns.
+  * `skip` lists row keys to leave out; `close_missing: true` also counts holdings absent from a holdings file as sold; `symbols` maps a row key to an NSE symbol typed by the person.
+* Preview returns `{ account, kind (HOLDINGS | ORDERS), assetType, rows, skipped, summary, warnings }` and writes nothing. Each row has an `action`:
+  * Holdings file: `NEW` (not held yet → opening buy), `ADD` (file has more units → buy of the difference), `REDUCE` (fewer → sell of the difference, at the latest price in the file), `UNCHANGED`, and `CLOSE` (held in the app, not in the file; only applied with `close_missing`).
+  * Order file: `TRADE` (an executed buy or sell not recorded yet) and `DUPLICATE` (already recorded, skipped). Rejected, cancelled and pending orders, dividends and charges are left out.
+* Commit applies the plan in one transaction and returns `{ account, created: { account, securities }, buys, sells, unchanged, duplicates }`. Changes are ordinary `investment_transactions` (source `CSV_IMPORT`), so they show up in holdings, XIRR, tax and capital gains. Importing the same file again changes nothing.
+* Stocks and funds are matched by ISIN, then symbol, then name. New ones are created with their name; a stock with no symbol in the file gets one looked up online, and rows where that fails are flagged (`symbolGuessed`) so the person can type it.
