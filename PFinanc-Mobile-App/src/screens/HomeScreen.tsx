@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
   scopeItemText: { fontFamily: 'Inter_500Medium', fontSize: 14, color: colors.onSurface },
   headerActions: { flexDirection: 'row', gap: 4 },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
-  content: { paddingHorizontal: 20, paddingTop: 4, gap: 16 },
+  content: { paddingHorizontal: 20, paddingTop: 4, gap: 16, paddingBottom: 130 },
   errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: colors.errorContainer },
   errorText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 13, color: colors.onErrorContainer },
   hero: { borderRadius: 24, padding: 22 },

@@ -245,11 +245,11 @@ export const AddPasswordScreen: React.FC<{ onBack?: () => void; onNavigate?: (sc
               isShared: false
             });
 
-            Alert.alert('Saved to Vault', 'Your credential has been encrypted and securely stored locally.', [
+            Alert.alert('Saved to Vault', 'Your login has been encrypted and saved.', [
               { text: 'OK', onPress: () => { if (onBack) onBack(); } }
             ]);
-          } catch (e) {
-            Alert.alert('Error', 'Failed to save encrypted item to the vault.');
+          } catch (e: any) {
+            Alert.alert('Could not save', e?.message || 'Failed to save encrypted item to the vault.');
           }
         }}>
           <MaterialIcons name="lock-open" size={20} color={colors.onPrimary} />

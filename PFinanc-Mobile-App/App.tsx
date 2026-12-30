@@ -262,11 +262,15 @@ const MainNavigator = () => {
       {activeScreen === 'addPassword' && <AddPasswordScreen onBack={goBack} onNavigate={navigate} />}
       {activeScreen === 'passwordDetails' && <PasswordDetailsScreen onBack={goBack} onNavigate={navigate} />}
 
-      <BottomNav 
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
-        onQuickAddPress={() => setQuickActionVisible(true)} 
-      />
+      {/* The tab bar belongs to the four main pages. Full-screen pages (forms, details, the vault) have their own back button and
+          bottom buttons, which the floating bar would otherwise cover. */}
+      {activeScreen === 'none' && (
+        <BottomNav
+          activeTab={activeTab}
+          onTabChange={handleTabChange}
+          onQuickAddPress={() => setQuickActionVisible(true)}
+        />
+      )}
       <QuickActionMenu
         visible={quickActionVisible}
         onClose={() => setQuickActionVisible(false)}

@@ -283,7 +283,7 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: colors.primaryContainer },
   chipText: { fontFamily: 'Inter_600SemiBold', fontSize: 14, color: colors.onSurface },
   chipTextOn: { color: colors.onPrimary },
-  content: { paddingHorizontal: 20, gap: 14 },
+  content: { paddingHorizontal: 20, gap: 14, paddingBottom: 130 },
   errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: colors.errorContainer },
   errorText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 13, color: colors.onErrorContainer },
   totals: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surfaceContainerLowest, borderRadius: 18, padding: 14, borderWidth: 1, borderColor: 'rgba(193,200,194,0.4)' },

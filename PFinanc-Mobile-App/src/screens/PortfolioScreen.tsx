@@ -502,7 +502,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 18, color: colors.primary, lineHeight: 22 },
   headerSubtitle: { fontFamily: 'Inter_500Medium', fontSize: 10, color: colors.onSurfaceVariant, letterSpacing: 0.5 },
   iconButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainer },
-  scrollContent: { paddingBottom: 20 },
+  scrollContent: { paddingBottom: 130 },
   contextSection: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20 },
   contextRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 },
   contextTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 24, color: colors.onSurface, marginBottom: 4 },
